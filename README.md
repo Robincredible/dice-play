@@ -29,7 +29,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
-Your dice, their looks, scenery, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
+Your dice, their looks, scenery, extras and recent rolls are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
 
 ## Run it on your computer
 
@@ -43,6 +43,8 @@ npm start
 Then open http://localhost:4321. After changing something in `src`, stop it with Ctrl + C and run `npm start` again.
 
 `npm test` checks the types, the dice's fairness, and that every function has a comment.
+
+Want to change something, or make your own version? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
 ## How the code works
 
@@ -73,11 +75,16 @@ A roll goes through the files in this order:
 | `scripts/make-pictures.mjs` | Makes the little dice pictures and the icons from the real 3D dice |
 | `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
-| `test/dice.test.ts` | The tests |
+| `test/dice.test.ts` | The tests of the dice and of the small choices the page makes |
+| `test/serve.test.ts` | The tests of that small web server |
 
 To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (its first lines say how).
 
 To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts` (with `edge`, the average colour along its top), then run `scripts/make-sceneries.mjs`.
+
+## License
+
+The code and the pictures are under the [MIT License](LICENSE): use, change and share them as you like, as long as you keep the copyright notice. The fonts have their own license.
 
 ## Fonts
 

@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- What this page may load: only its own files (and the drawings made in the code, which are data: addresses).
+       The browser refuses everything else, also scripts and styles written straight into this file. So if somebody
+       ever manages to slip code from elsewhere into the page, it doesn't run and can't send anything away. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Polydice Goblin</title>
   <meta name="description" content="Roll, grab and throw 3D dice: D4 to D20, in 22 looks.">
   <meta name="theme-color" content="#120b1a">
