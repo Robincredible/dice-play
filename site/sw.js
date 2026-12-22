@@ -1,7 +1,7 @@
 // The service worker: lets the dice work without a connection. It asks the website first, so updates
 // arrive as usual (the browser's own short-term copy is skipped for that: it can be ten minutes old), and uses the copy saved in this browser when that fails or takes too long. (main.ts
 // saves the files the first time.) Plain JavaScript, because browsers load this file directly.
-const CACHE = 'dice-play';
+const CACHE = 'polydice-goblin';
 /** How long to wait for the website before using the saved copy (milliseconds). */
 const PATIENCE = 4000;
 

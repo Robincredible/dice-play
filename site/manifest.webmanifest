@@ -1,6 +1,6 @@
 {
-  "name": "Dice Play",
-  "short_name": "Dice Play",
+  "name": "Polydice Goblin",
+  "short_name": "Polydice Goblin",
   "description": "Roll, grab and throw 3D dice.",
   "start_url": "./",
   "scope": "./",

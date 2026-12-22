@@ -1,6 +1,6 @@
-# Dice Play
+# Polydice Goblin
 
-**[Roll the dice](https://robincredible.github.io/dice-play/)**
+**[Roll the dice](https://robincredible.github.io/polydice-goblin/)**
 
 A web page with 3D dice to roll, grab and throw. There is no server and no framework: it is plain TypeScript, compiled to a handful of files that any website host can serve.
 
@@ -58,6 +58,7 @@ A roll goes through the files in this order:
 | `src/history.ts` | The list of recent rolls |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/scenery.ts` | The choice of background |
+| `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
 | `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |
 | `site/sw.js` | Keeps the page working offline |

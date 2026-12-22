@@ -18,7 +18,7 @@ export const SCENERIES = [
 export type SceneryId = (typeof SCENERIES)[number]['id'];
 
 /** Where the choice is kept in this browser. */
-const SCENERY_KEY = 'dice-play.scenery';
+const SCENERY_KEY = 'polydice-goblin.scenery';
 
 /** Reads a saved scenery; the default when there is none or it doesn't exist (any more). */
 export const readScenery = (saved: string | null): SceneryId => SCENERIES.find((s) => s.id === saved)?.id ?? 'default';

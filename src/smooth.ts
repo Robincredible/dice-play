@@ -17,7 +17,7 @@ const AWAY = 500;
 /** After this long the finest graphics get another chance: a phone can have been hot, or busy with something else (milliseconds). */
 const FORGET = 7 * 24 * 3600 * 1000;
 /** Where the choice is kept in this browser. */
-const KEY = 'dice-play.graphics';
+const KEY = 'polydice-goblin.graphics';
 
 /**
  * Whether these pictures came too slowly. `gaps` are the times between them, and `beat` is the time between two pictures
