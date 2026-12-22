@@ -6,9 +6,10 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
 - **18 looks**, from Confetti to Mystic, drawn by the graphics chip.
+- **Six sceneries** behind the dice: the default game table, a map, a forest, a town, a dungeon and a temple.
 - **Fair rolls.** Every throw is a real physics simulation, and whatever lands on top is the result. The tests check this for every die.
 - **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
-- **Works offline** after the first visit, and can be added to a phone's home screen.
+- **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
 
@@ -21,9 +22,10 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
+| Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
-Your dice, look, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
+Your dice, look, scenery, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
 
 ## Run it on your computer
 
@@ -52,16 +54,20 @@ A roll goes through the files in this order:
 | --- | --- |
 | `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), and reading what was saved |
 | `src/history.ts` | The list of recent rolls |
+| `src/scenery.ts` | The choice of background |
 | `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
 | `scripts/make-pictures.mjs` | Makes the little dice pictures and the icons from the real 3D dice |
+| `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the five drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
 | `test/dice.test.ts` | The tests |
 
 To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (its first lines say how).
 
+To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts`, then run `scripts/make-sceneries.mjs`.
+
 ## Fonts
 
-Lexend (the numbers on the dice) and Playfair Display (the result) are under the SIL Open Font License. The license texts are in `site/fonts`.
+Lexend (the numbers on the dice) and Playfair Display (the result) are under the SIL Open Font License. The license texts are in `site/fonts`. The names on the map picture are written in IM Fell English SC, under the same license; that font is only needed to make the picture.
