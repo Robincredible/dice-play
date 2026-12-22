@@ -69,7 +69,7 @@ const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
   const shake = makeShake(() => roll());
-  const past = makeHistory(el);
+  const past = makeHistory(el, () => refit());
   const cards = document.createElement('div');
   cards.className = 'dice-cards';
   cards.setAttribute('role', 'status');
@@ -113,8 +113,8 @@ export function makeTable(el: HTMLElement): Table {
   }
 
   /**
-   * Finds each die of a finished throw its place up close: as big as fits beside (or above) the card, in
-   * rows when there are several, every number upright and straight in front of the viewer.
+   * Finds each die of a finished throw its place up close: as big as fits beside (or above) the card and
+   * clear of the open list of recent rolls, in rows when there are several, every number upright and straight in front of the viewer.
    */
   function holdUp(t: Throw) {
     if (!ready || !t.card) return;
@@ -129,10 +129,11 @@ export function makeTable(el: HTMLElement): Table {
     const beside = left > top; // (more room next to the card than above it)
     const high = (beside ? h : top) - 12;
     // In the middle of the page, unless they'd be a lot smaller than in all the room left of the card.
-    let [middle, best] = [w / 2, fit(beside ? 2 * left - w : w - 16, high)];
+    const from = past.edge() + 12;
+    let [middle, best] = [w / 2, fit(beside ? Math.min(2 * left - w, w - 2 * from) : w - 16, high)];
     if (beside) {
-      const all = fit(left - 12, high);
-      if (all.cell > best.cell * 1.25) [middle, best] = [(left + 12) / 2, all];
+      const all = fit(left - from, high);
+      if (all.cell > best.cell * 1.25) [middle, best] = [(left + from) / 2, all];
     }
     const rows = Math.ceil(n / best.cols);
     const size = best.cell * 0.88; // (dice with sharp corners are a little bigger than their size)
@@ -562,16 +563,17 @@ export function makeTable(el: HTMLElement): Table {
     animate();
   }
 
-  // Another size (full screen, a turned phone): the dice lying there are drawn again to fit.
-  window.addEventListener('resize', () => {
-    ready?.resize();
+  /** Finds the dice lying there their place again, and draws them. */
+  function refit() {
     if (thrown) {
       if (thrown.zoom?.to) holdUp(thrown);
       for (const d of thrown.dice) fitGrip(thrown, d);
       fitHint();
     }
     animate();
-  });
+  }
+  // Another size (full screen, a turned phone): everything has to fit again.
+  window.addEventListener('resize', () => { ready?.resize(); refit(); });
 
   /** Lays the dice down, and only notes it when that fails. */
   const lay = () => { layDice().catch((err) => console.warn(err)); };

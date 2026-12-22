@@ -21,7 +21,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
-| See your recent rolls | Press "Recent rolls" in the corner |
+| See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
 Your dice, look, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
 
