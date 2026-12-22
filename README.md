@@ -20,7 +20,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Throw one die yourself | Drag it, swing, and let go |
 | Push other dice aside | Throw a die at them. The ones that lie still keep their number |
 | Drop one die | Drag it, hold still, and let go |
-| Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first |
+| Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first. On a phone, press "Looks" on the card to show the looks |
 | Give one die its own look | With two or more dice, press its little picture beside "All" on the card, then a look. "All" gives every die the same look again |
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |

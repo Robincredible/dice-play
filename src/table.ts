@@ -19,6 +19,9 @@ import { makeTumble, type Tumble, type TumblingDie } from './tumble.js';
 /** A D20 seen from the front, for when a die's picture can't load. */
 const OUTLINE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.2l8.5 4.9v9.8L12 21.8l-8.5-4.9V7.1z"/><path d="M12 7l5 8.4H7z"/><path d="M12 2.2V7M3.5 7.1L12 7l8.5.1M3.5 7.1L7 15.4l-3.5 1.5M20.5 7.1L17 15.4l3.5 1.5M7 15.4l5 6.4 5-6.4"/></svg>';
 
+/** The arrow on the button that shows and hides the looks on a phone. */
+const ARROW = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>';
+
 /** How high over the table a die is held, how far the pointer moves before it is picked up (pixels, more on a big screen), and which last bit of a swing counts as the throw (milliseconds). */
 const HELD = 1.7;
 const PICK_UP = 6;
@@ -378,7 +381,8 @@ export function makeTable(el: HTMLElement): Table {
    * What the card has to choose from: how many of each die to roll next (tap one to add it, or its
    * minus to take one away), a bonus, advantage and shaking, and the look of the dice. With several dice
    * there is a row to say which one the look is for: all of them, or a single one. The dice lying there
-   * get it at once. All of it is kept for next time.
+   * get it at once. All of it is kept for next time. On a phone the looks take the room the dice need, so there
+   * they are behind a button with an arrow, and every new card starts without them (styles.css says what a phone is).
    */
   function chooser(t: Throw, card: HTMLElement): HTMLElement {
     const box = document.createElement('div');
@@ -393,9 +397,11 @@ export function makeTable(el: HTMLElement): Table {
         ${shake.possible ? '<button type="button" class="dice-switch" data-shake title="Shake your device to roll">Shake</button>' : ''}
         ${tilt.possible ? '<button type="button" class="dice-switch" data-gravity title="Tilt your device to move the dice">Gravity</button>' : ''}
       </div>
-      <button type="button" class="dice-go" data-roll></button>
+      <div class="dice-do"><button type="button" class="dice-go" data-roll></button><button type="button" class="dice-switch dice-more" data-looks aria-expanded="false" aria-controls="dice-looks">Looks${ARROW}</button></div>
+      <div class="dice-looks" id="dice-looks">
       <div class="dice-which" role="group" aria-label="Which dice get the look"><button type="button" data-die="-1" title="Give all dice the same look">All</button>${Array.from({ length: MOST_DICE }, (_, i) => `<button type="button" data-die="${i}"><img alt="" draggable="false" width="28" height="28"></button>`).join('')}</div>
-      <div class="dice-pick" role="group" aria-label="Choose the look of your dice">${DESIGNS.map((x) => `<button type="button" data-id="${x.id}" title="${x.name}" aria-label="${x.name}"><img data-look="${x.id}" src="${diePicture(x.id, 'd20')}" alt="" draggable="false" width="30" height="30"></button>`).join('')}<span></span></div>`;
+      <div class="dice-pick" role="group" aria-label="Choose the look of your dice">${DESIGNS.map((x) => `<button type="button" data-id="${x.id}" title="${x.name}" aria-label="${x.name}"><img data-look="${x.id}" src="${diePicture(x.id, 'd20')}" alt="" draggable="false" width="30" height="30"></button>`).join('')}<span></span></div>
+      </div>`;
     const name = box.querySelector<HTMLElement>('.dice-pick > span')!;
     /** Puts a die's little picture in an image. */
     const picture = (img: HTMLImageElement, look: string, type: DieType) => { img.dataset.look = look; img.src = diePicture(look, type); };
@@ -474,6 +480,8 @@ export function makeTable(el: HTMLElement): Table {
         if (want) void sound.unlock(); // (tilting is no tap, so the sound has to be allowed now)
         // (Asked right in this tap, as an iPhone wants it. The answer may take a while.)
         void sensor.turn(want).then((on) => { button.textContent = want && !on ? `${label} not allowed` : label; show(); if (want && on && sensor === tilt) loosen(); }); // (the dice drop right away, to show that it's on)
+      } else if ('looks' in button.dataset) {
+        button.setAttribute('aria-expanded', String(box.classList.toggle('looks-open')));
       } else if ('advantage' in button.dataset) {
         localStorage.setItem(ADVANTAGE_KEY, myAdvantage() ? 'off' : 'on');
       } else if (bonus) {
@@ -496,7 +504,7 @@ export function makeTable(el: HTMLElement): Table {
       show();
       if (e.detail) (document.activeElement as HTMLElement | null)?.blur?.(); // (a real click: so space and Enter roll again. With the keys you stay where you are.)
       getReady();
-      if (card.offsetHeight !== high) refit(); // (the row to pick a die came or went: the dice up close get the room that is left)
+      if (card.offsetHeight !== high) refit(); // (the looks, or the row to pick a die, came or went: the dice up close get the room that is left)
       animate();
     };
     show();
