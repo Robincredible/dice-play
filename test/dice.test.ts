@@ -1,0 +1,133 @@
+// The dice themselves: that every die is right and fair, that dice thrown by hand behave, and that rolls add up.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { NEIGHBOURS, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Quat, type Vec3 } from '../src/physics.ts';
+import { DICE_TYPES, readSet, setText, sideText, total } from '../src/diceset.ts';
+
+/** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
+function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** How uneven the counts are (chi-squared; counts[0] isn't used). */
+const uneven = (counts: number[]) => { const each = counts.reduce((n, c) => n + c, 0) / (counts.length - 1); return counts.slice(1).reduce((n, c) => n + (c - each) ** 2 / each, 0); };
+/** A fair die with this many sides stays under this in 999 of 1000 tries. */
+const LIMIT: Record<number, number> = { 4: 16.3, 6: 20.5, 8: 24.3, 10: 27.9, 12: 31.3, 20: 43.8 };
+/** Every die, with how many sides it has. */
+const ALL: [DieType, number][] = [['d4', 4], ['d6', 6], ['d8', 8], ['d10', 10], ['d100', 10], ['d12', 12], ['d20', 20]];
+
+test('every die has all its numbers once, and opposite sides add up like on real ones', () => {
+  /** How much two sides look the same way (1 = same, -1 = opposite). */
+  const agree = (a: number[], b: number[]) => a.reduce((n, x, i) => n + x * b[i]!, 0);
+  const corners: Record<DieType, number> = { d4: 3, d6: 4, d8: 3, d10: 4, d100: 4, d12: 5, d20: 3 };
+  for (const [type, many] of ALL) {
+    const { sides, faces } = shapeOf(type);
+    assert.deepEqual(sides.map((f) => f.number).sort((a, b) => a - b), Array.from({ length: many }, (_, i) => i + 1), type);
+    assert.ok(faces.length === many && faces.every((f) => f.corners.length === corners[type]), `${type}: the right faces`);
+    if (type === 'd4') continue; // (nothing is opposite its points)
+    for (const f of sides) {
+      const opposite = sides.find((g) => agree(f.normal, g.normal) < -0.99)!;
+      if (many === 10) assert.equal((f.number % 10) + (opposite.number % 10), 9, type);
+      else assert.equal(f.number + opposite.number, many + 1, type);
+      const beside = sides.filter((g) => g !== f && agree(f.normal, g.normal) > 0.7).map((g) => g.number).sort((a, b) => a - b);
+      if (type === 'd20') assert.deepEqual(beside, NEIGHBOURS[f.number]);
+    }
+  }
+});
+
+test('rolls are fair with every die, always stop, end in the middle of the picture, and say what is on top', () => {
+  const random = seeded(20);
+  for (const [type, many] of ALL) {
+    const counts = new Array<number>(many + 1).fill(0);
+    for (let i = 0; i < many * 40; i++) {
+      const r = rollDie(type, 16, random);
+      counts[r.number]!++;
+      assert.ok(r.seconds > 0.3 && r.seconds <= 5.1, `${type} took ${r.seconds} s`);
+      assert.ok(r.impacts.length > 0, 'it hits the table');
+      const end = r.at(r.seconds);
+      assert.ok(Math.abs(end.position[0]!) < 1e-9 && Math.abs(end.position[2]!) < 1e-9);
+      assert.equal(topSide(shapeOf(type), end.rotation).number, r.number);
+    }
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('a roll that is decided beforehand ends with that number on top', () => {
+  const random = seeded(7);
+  for (const [type, many] of ALL) for (let n = 1; n <= many; n++) {
+    const r = rollDie(type, 16, random, n);
+    assert.equal(r.number, n);
+    assert.equal(topSide(shapeOf(type), r.at(r.seconds).rotation).number, n, type);
+  }
+});
+
+test('dice thrown by hand start where they were held, stay between the walls and off other dice, and are fair even when just put down', () => {
+  const random = seeded(3);
+  const walls = [{ nx: 1, nz: 0, far: 6 }, { nx: -1, nz: 0, far: 6 }, { nx: 0, nz: 1, far: 4 }, { nx: 0, nz: -1, far: 5 }];
+  const held: { position: Vec3; rotation: Quat } = { position: [1, 1.7, -1], rotation: [0, 0, 0, 1] }; // (always held the same way up)
+  for (const [type, many] of ALL) for (const velocity of [[0, 0, 0], [60, 0, -40]] as Vec3[]) {
+    const counts = new Array<number>(many + 1).fill(0);
+    for (let i = 0; i < many * 25; i++) {
+      const r = rollFromHand(type, { ...held, velocity }, walls, random);
+      counts[r.number]!++;
+      const [start, end] = [r.at(0), r.at(r.seconds)];
+      assert.deepEqual(start.position, held.position);
+      assert.ok(Math.abs(start.rotation[3]!) > 0.999, 'it leaves the hand as it was held');
+      assert.equal(topSide(shapeOf(type), end.rotation).number, r.number, 'the number on top is the one it says');
+      assert.ok(walls.every((w) => end.position[0]! * w.nx + end.position[2]! * w.nz < w.far + 0.05), 'it stays in view');
+      if (!velocity[0]) assert.ok(Math.hypot(end.position[0]! - 1, end.position[2]! + 1) < 4, 'a dropped die stays close');
+    }
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+  // Another die lies where this one was let go: it stops elsewhere.
+  for (let i = 0; i < 20; i++) {
+    /** Whether a place is clear of that die. */
+    const free = (p: number[]) => Math.hypot(p[0]! - 1, p[2]! + 1) > 1.5;
+    assert.ok(free(rollFromHand('d6', { ...held, velocity: [8, 0, 0] }, walls, random, free).at(9).position));
+  }
+});
+
+test('dice add up: a die with tens and a D10 make 1 to 100', () => {
+  /** The total of some dice, written as type and side. */
+  const sum = (...dice: [DieType, number][]) => total(dice.map(([type, number]) => ({ type, number })));
+  assert.equal(sum(['d20', 14], ['d6', 3], ['d6', 5]), 22);
+  assert.equal(sum(['d10', 10]), 10, 'a 0 alone is ten');
+  assert.equal(sum(['d100', 4], ['d10', 7]), 47);
+  assert.equal(sum(['d100', 4], ['d10', 10]), 40);
+  assert.equal(sum(['d10', 3], ['d100', 10]), 3, '00 and 3 is 3');
+  assert.equal(sum(['d100', 10], ['d10', 10]), 100, '00 and 0 is 100');
+  assert.equal(sum(['d100', 2], ['d10', 5], ['d10', 6]), 31, 'only one D10 goes with it');
+  const all = new Set<number>();
+  for (let t = 1; t <= 10; t++) for (let o = 1; o <= 10; o++) all.add(sum(['d100', t], ['d10', o]));
+  assert.ok(all.size === 100 && Math.min(...all) === 1 && Math.max(...all) === 100, 'every number from 1 to 100 once');
+  assert.deepEqual([sideText('d10', 10), sideText('d100', 10), sideText('d100', 3), sideText('d20', 10)], ['0', '00', '30', '10']);
+  assert.equal(setText(['d6', 'd20', 'd6']), 'D20 + 2D6');
+  assert.deepEqual(readSet('d6,d6,nope'), ['d6', 'd6']);
+  assert.deepEqual([readSet(null), readSet('x')], [['d20'], ['d20']]);
+});
+
+test('the dice to choose from are the ones there are', () => {
+  assert.deepEqual(DICE_TYPES.map((d) => d.type), ALL.map(([type]) => type));
+});
+
+// Held up close, every number of every die faces the viewer and stands upright.
+test('showSide turns each number to the viewer', () => {
+  const [toward, up]: Vec3[] = [[0, 0.8, 0.6], [0, 0.6, -0.8]];
+  /** Whether two directions are the same. */
+  const same = (a: number[], b: number[]) => a.every((n, i) => Math.abs(n - b[i]!) < 1e-6);
+  for (const [type] of ALL) {
+    const shape = shapeOf(type);
+    for (const { number } of shape.sides) {
+      const q = showSide(shape, number, toward, up);
+      const shown = shape.faces.find((f) => same(rotate(q, f.normal), toward));
+      const written = shown?.numbers.find((n) => n.number === number);
+      assert.ok(written, `${type}: ${number} is in front`);
+      assert.ok(same(rotate(q, written.toward || shown!.up), up), `${type}: ${number} is upright`);
+    }
+  }
+});

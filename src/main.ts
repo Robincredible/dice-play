@@ -1,0 +1,29 @@
+// The page: puts the dice on the table, listens to the keys, and keeps the page's files in this
+// browser so the dice also work without a connection (see also site/sw.js).
+import { DICE_TYPES } from './diceset.js';
+import { DESIGNS } from './draw.js';
+import { diePicture, makeTable } from './table.js';
+
+const table = makeTable(document.getElementById('table')!);
+table.lay();
+
+// The keys: D, space or Enter rolls, Shift + D opens the choice of dice. (On a button, space and Enter press that.)
+document.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('a, button')) return;
+  const key = e.key.toLowerCase();
+  if (key === 'd' && e.shiftKey) table.choose();
+  else if (key === 'd' || key === ' ' || key === 'enter') { e.preventDefault(); table.roll(); }
+});
+
+/** Starts the service worker, and saves every file the page may need. The code, styles and fonts are the ones it loaded just now; of the dice's pictures only a few have been needed so far. */
+async function keepForOffline() {
+  if (!('serviceWorker' in navigator)) return; // (only on https addresses and localhost)
+  await navigator.serviceWorker.register('sw.js');
+  const cache = await caches.open('dice-play');
+  const loaded = performance.getEntriesByType('resource').map((e) => e.name).filter((url) => url.startsWith(location.origin));
+  const pictures = DESIGNS.flatMap((d) => DICE_TYPES.map((t) => diePicture(d.id, t.type)));
+  for (const url of new Set(['./', ...loaded, ...pictures].map((f) => new URL(f, location.href).href))) {
+    if (!(await cache.match(url))) await cache.add(url);
+  }
+}
+window.addEventListener('load', () => { document.fonts.ready.then(keepForOffline).catch((err) => console.warn(err)); });
