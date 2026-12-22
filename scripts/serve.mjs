@@ -15,10 +15,11 @@ const TYPES = {
 /** Serves the site folder on a port (0: any free one). Gives the address and the server. */
 export async function serve(port) {
   const server = createServer(async (req, res) => {
-    // (normalize() takes out any ../ so nothing outside the folder is served.)
-    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    const file = path.endsWith('/') ? `${path}index.html` : path;
     try {
+      // (normalize() takes out any ../ so nothing outside the folder is served. An address that makes no
+      // sense, such as /%, gives an error here, and is then "not found" like any other missing file.)
+      const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+      const file = path.endsWith('/') ? `${path}index.html` : path;
       const body = await readFile(join(SITE, file));
       res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' }).end(body);
     } catch { res.writeHead(404).end('Not found'); }

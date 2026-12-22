@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # (the steps below run code from the change, and don't need access to the repository)
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
