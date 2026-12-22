@@ -1,8 +1,8 @@
-// The five sceneries, each drawn by its own function with the tools of scenery-kit.mjs. They are seen
-// from above, like the maps people play tabletop games on, and all of it is made up here: no picture is
+// The seven sceneries, each drawn by its own function with the tools of scenery-kit.mjs. They are seen
+// from above, like the maps people play tabletop games on (Table is just the wood), and all of it is made up here: no picture is
 // loaded. Every scenery draws itself wide (for computers) or tall (for phones). The middle stays calm in
 // all of them, because the dice lie there.
-import { along, begin, blend, blob, box, bush, c, cloud, edges, fade, fill, fire, glow, grown, H, hatch, ink, inside, leaf, line, mix, moved, noise, patches, pick, planks, R, rock, rr, shadow, slab, smooth, straight, tree, vary, W, wash, wedge } from './scenery-kit.mjs';
+import { along, begin, blend, blob, box, bush, c, cloud, edges, fade, fill, fire, glow, grown, H, hatch, ink, inside, leaf, line, mix, moved, noise, patches, pick, pixels, planks, R, rock, rr, shadow, slab, smooth, straight, tree, vary, W, wash, wedge } from './scenery-kit.mjs';
 
 /** Whether the picture is taller than wide. */
 const tall = () => H > W;
@@ -983,8 +983,380 @@ export function temple() {
   edges('#3a2258', 0.8, 0.55);
 }
 
+// ---------------------------------------------------------------- Table
+
+/**
+ * Old boards of dark wood. Real boards show the tree's year rings as long lines that bend around knots.
+ * So every board here gets a hilly landscape, very stretched along the board, with a steep hill at each
+ * knot. The rings are its height lines, like those on a hiking map.
+ */
+export function table() {
+  // The boards, from the top down: where each starts, how high it is, its shade, and its knots.
+  const boards = [];
+  for (let y = tall() ? -30 : -70; y < H;) {
+    const high = tall() ? rr(150, 270) : rr(190, 330);
+    const knots = Array.from({ length: pick(tall() ? [0, 0, 1, 1] : [0, 1, 1, 2]) }, () => ({ x: rr(0.04, 0.96) * W, y: y + high * rr(0.25, 0.75), size: rr(0.55, 1.25) }));
+    boards.push({ y, high, knots, shade: rr(0.84, 1.1), red: rr(-0.035, 0.05), seed: Math.floor(rr(1, 9000)), lines: rr(6, 9) });
+    y += high;
+  }
+  let b = boards[0];
+  pixels((x, y, rgb) => {
+    if (y < b.y || y >= b.y + b.high) b = boards.find((q) => y >= q.y && y < q.y + q.high) || boards[boards.length - 1];
+    const s = b.seed;
+    // The landscape, and how near the closest knot is.
+    let hill = (y - b.y) / 120 + 2.3 * noise(x / 760, y / 105, s) + 0.5 * noise(x / 210, y / 34, s + 1) + 0.07 * noise(x / 40, y / 7, s + 2);
+    let near = 0;
+    for (const k of b.knots) {
+      const [dx, dy] = [(x - k.x) / k.size, (y - k.y) / k.size];
+      const wide = Math.exp(-((dx / 175) ** 2 + (dy / 52) ** 2));
+      const core = Math.exp(-((dx / 27) ** 2 + (dy / 17) ** 2));
+      hill += 1.5 * wide + 1.1 * core;
+      near = Math.max(near, core);
+    }
+    // A ring gets slowly darker and then stops at once.
+    const ring = hill * b.lines;
+    const part = ring - Math.floor(ring);
+    const late = part < 0.86 ? (part / 0.86) ** 2.4 : 1 - (part - 0.86) / 0.14;
+    const strong = 0.35 + 0.65 * noise(Math.floor(ring) * 7.3, x / 900, s + 3);
+    // Fibres: very long and thin; and pores, short dark dashes.
+    const fibre = noise(x / 70, y / 1.5, s + 4) * 0.6 + noise(x / 22, y / 0.9, s + 5) * 0.4 - 0.5;
+    const pore = Math.max(0, noise(x / 19, y / 1.25, s + 6) - 0.76) * 2.6;
+    const broad = cloud(x / 420, y / 120, s + 7, 3) - 0.5;
+    let light = b.shade * (1 - 0.3 * late * strong + 0.26 * fibre + 0.46 * broad - pore * 0.55);
+    light *= 1 - 0.62 * near ** 1.4;
+    // The gap to the next board: rounded edges into a dark line.
+    const edge = Math.min(y - b.y, b.y + b.high - y) + 1.6 * (noise(x / 46, b.y, s + 8) - 0.5);
+    if (edge < 9) light *= 0.42 + 0.58 * Math.min(1, Math.max(0, edge - 1.5) / 7.5);
+    if (y - b.y > 3 && y - b.y < 7) light *= 1.1;
+    if (edge < 2.6) light *= 0.2;
+    rgb[0] = 142 * light * (1 + b.red);
+    rgb[1] = (98 + 5 * fibre) * light * (1 - 0.05 * late);
+    rgb[2] = 70 * light * (1 - b.red - 0.1 * late);
+  });
+  // Cracks through the knots, splits along the edges, holes of nails and worms, scratches.
+  const deep = '#1a0d08';
+  for (const { y, high, knots } of boards) {
+    for (const k of knots) {
+      const [a, l] = [pick([-1, 1]) * rr(0.35, 1), rr(24, 50) * k.size];
+      const crack = [[-1, 0.04], [-0.7, -0.07], [-0.45, 0.07], [-0.2, -0.03], [0, 0.05], [0.3, -0.08], [0.55, 0.06], [0.8, -0.02], [1, 0.03]].map(([u, v]) => [k.x + (u * Math.cos(a) - v * Math.sin(a)) * l, k.y + (u * Math.sin(a) + v * Math.cos(a)) * l * 0.7]);
+      ink(moved(crack, 1, 2.4), { width: 4, colour: 'rgba(226,170,112,.3)', closed: false });
+      ink(crack, { width: 5 * k.size, colour: deep, closed: false, shake: 1.2 });
+      fill(smooth(blob(k.x, k.y, 7 * k.size, 5 * k.size, 0.3, 9)), fade(deep, 0.85));
+    }
+    if (R() < 0.55) { const x = rr(0.1, 0.9) * W; const l = rr(50, 130); fill(smooth([[x - l, y + 1], [x - l * 0.3, y + rr(5, 9)], [x + l * 0.1, y + rr(8, 14)], [x + l * 0.4, y + 5], [x + l, y + 1], [x, y - 3]]), deep); }
+    for (let i = 0; i < 3; i++) if (R() < 0.6) { const [px, py, r] = [rr(0, W), y + rr(0.15, 0.85) * high, rr(2, 4.6)]; glow(px, py, r * 4, deep, 0.5, 'multiply'); fill(smooth(blob(px, py, r, r * 0.85, 0.15, 8)), deep); }
+    for (let i = 0; i < 4; i++) { const [px, py, l] = [rr(0, W), y + rr(0.1, 0.9) * high, rr(30, 190)]; ink([[px, py], [px + l * 0.5, py + rr(-5, 5)], [px + l, py + rr(-14, 14)]], { width: 1.8, colour: R() < 0.6 ? 'rgba(236,186,130,.22)' : 'rgba(26,12,8,.3)', closed: false }); }
+  }
+  // Rings that wet cups left, and lamp light from above.
+  for (const [u, v, r] of tall() ? [[0.18, 0.83, 74], [0.9, 0.2, 66]] : [[0.13, 0.76, 92], [0.185, 0.82, 88], [0.7, 0.13, 84]]) for (let i = 0; i < 3; i++) ink(blob(u * W, v * H, r - i * 2.5, r - i * 2.5, 0.01, 30), { width: 6 - i * 1.5, colour: 'rgba(24,10,6,.2)', gaps: 0.25 });
+  glow(W * 0.46, H * 0.36, Math.max(W, H) * 0.62, '#ffeedd', 0.6, 'soft-light');
+  edges('#20130f', 0.9, 0.45);
+}
+
+// ---------------------------------------------------------------- Tavern
+
+const OAK = '#2a1510';
+
+/** Flames that lick upwards, from a wide red bottom to a small pale heart. */
+function flames(x, y, s) {
+  for (const [size, colour] of [[1, '#d2401a'], [0.8, '#f3761c'], [0.58, '#ffb431'], [0.34, '#fff0a8']]) {
+    const tongues = [[-0.62, 0.62], [-0.34, 1.05], [0, 1.5], [0.32, 1.12], [0.62, 0.7]];
+    const pts = [[x - s * size * 0.86, y + s * 0.2]];
+    tongues.forEach(([dx, h], i) => {
+      pts.push([x + (dx + rr(-0.05, 0.1)) * s * size, y + s * 0.2 - h * s * size * rr(0.92, 1.1)]);
+      const n = tongues[i + 1];
+      if (n) pts.push([x + ((dx + n[0]) / 2) * s * size, y + s * 0.2 - Math.min(h, n[1]) * s * size * 0.52]);
+    });
+    pts.push([x + s * size * 0.86, y + s * 0.2], [x + s * size * 0.4, y + s * (0.2 + 0.34 * size)], [x - s * size * 0.4, y + s * (0.2 + 0.34 * size)]);
+    const p = new Path2D();
+    // (Curves that lean on the tips, so those stay sharp.)
+    pts.forEach((q, i) => { if (!i) { p.moveTo(...q); return; } const l = pts[i - 1]; p.quadraticCurveTo(mix(l[0], q[0], 0.5) + (i % 2 ? -1 : 1) * s * 0.05, mix(l[1], q[1], 0.35), ...q); });
+    p.closePath();
+    fill(p, colour);
+  }
+}
+
+/** A mug of beer from above. */
+function mug(x, y, s = 1) {
+  const a = rr(0, 6.3);
+  fill(smooth(blob(x + 4 * s, y + 5 * s, 11 * s, 11 * s, 0, 12)), 'rgba(12,4,6,.45)');
+  line(smooth(blob(x + Math.cos(a) * 12 * s, y + Math.sin(a) * 12 * s, 6 * s, 5 * s, 0, 9)), OAK, 5.5 * s);
+  line(smooth(blob(x + Math.cos(a) * 12 * s, y + Math.sin(a) * 12 * s, 6 * s, 5 * s, 0, 9)), '#b9a38c', 2.4 * s);
+  slab(blob(x, y, 11 * s, 11 * s, 0, 12), '#9a6a40', { corners: false, dark: OAK, width: 2.4 });
+  fill(smooth(blob(x, y, 7.6 * s, 7.6 * s, 0.08, 11)), pick(['#f6e2b4', '#e2a03a', '#f6e2b4']));
+}
+/** A plate with something to eat. */
+function plate(x, y, s = 1) {
+  const p = blob(x, y, 17 * s, 17 * s, 0.01, 16);
+  fill(smooth(moved(p, 3, 5)), 'rgba(12,4,6,.45)');
+  slab(p, '#c2ab8c', { corners: false, dark: OAK });
+  line(smooth(blob(x, y, 12 * s, 12 * s, 0, 14)), 'rgba(60,30,20,.4)', 1.6);
+  if (R() < 0.5) { const m = blob(x, y, 8 * s, 6 * s, 0.15, 9, rr(0, 3)); fill(smooth(m), '#8c4526'); ink(m, { width: 2, colour: OAK }); line(straight([[x + 5 * s, y], [x + 13 * s, y - 5 * s]], false), '#efe0c4', 3.4 * s); } else for (let i = 0; i < 4; i++) { const m = blob(x + rr(-6, 6) * s, y + rr(-6, 6) * s, 4.6 * s, 4 * s, 0.1, 8); fill(smooth(m), pick(['#c9913f', '#8aa04a', '#d9603a', '#e8c46a'])); ink(m, { width: 1.6, colour: OAK }); }
+}
+/** A twenty-sided die the size of a nut: somebody is playing here. */
+function smallDie(x, y, r, colour) {
+  const o = rr(0, 1);
+  const hex = Array.from({ length: 6 }, (_, i) => [x + Math.cos(o + i * Math.PI / 3) * r, y + Math.sin(o + i * Math.PI / 3) * r]);
+  fill(straight(moved(hex, 3, 4)), 'rgba(12,4,6,.5)');
+  fill(straight(hex), colour);
+  const inner = [0, 2, 4].map((i) => [mix(x, hex[i][0], 0.62), mix(y, hex[i][1], 0.62)]);
+  fill(straight(inner), 'rgba(255,255,255,.3)');
+  line(straight(inner), OAK, 1.4);
+  for (const i of [0, 2, 4]) line(straight([inner[i / 2], hex[i]], false), OAK, 1.2);
+  line(straight(hex), OAK, 2);
+}
+
+/** A chair from above; `turn` is the way it faces. */
+function chair(x, y, turn, s = 1) {
+  c.save(); c.translate(x, y); c.rotate(turn); c.scale(s, s);
+  fill(straight(box(5, 8, 48, 46)), 'rgba(12,4,6,.42)');
+  slab([[-20, -21], [22, -18], [22, 18], [-20, 21]], '#8a532e', { dark: OAK, width: 3 });
+  for (const k of [-8, 2, 11]) line(straight([[-17, k], [20, k * 0.9]], false), 'rgba(42,21,16,.45)', 1.6);
+  slab(wedge(24, 0, 40, 53, Math.PI - 0.56, Math.PI + 0.56), '#a9693a', { dark: OAK, width: 3 });
+  c.restore();
+}
+
+/** A round table with chairs. Its candle is put on the list `lit`, so that it can shine later. */
+function roundTable(x, y, r, chairs, lit, set) {
+  const o = rr(0, 6.3);
+  for (let i = 0; i < chairs; i++) { const a = o + (i / chairs) * 2 * Math.PI + rr(-0.16, 0.16); const d = r * rr(1.12, 1.24); chair(x + Math.cos(a) * d, y + Math.sin(a) * d, a + Math.PI + rr(-0.15, 0.15), r / 82); }
+  const top = blob(x, y, r, r, 0.006, 30);
+  shadow(top, r * 0.12, r * 0.19, 0.5, '#0c0408');
+  fill(smooth(top), '#a5673a');
+  const lean = rr(-0.6, 0.6);
+  inside(smooth(top), () => {
+    c.save(); c.translate(x, y); c.rotate(lean);
+    const board = r / 3.2;
+    for (let q = -r; q < r; q += board) {
+      fill(straight(box(0, q + board / 2, r * 2.1, board)), vary('#a5673a', 0.09));
+      for (let i = 0; i < 4; i++) { const [a, b] = [rr(-r, r * 0.4), q + rr(3, board - 3)]; ink([[a, b], [a + r * 0.3, b + rr(-2, 2)], [a + r * rr(0.5, 0.9), b]], { width: 1.8, colour: 'rgba(58,26,16,.5)', closed: false }); }
+      line(straight([[-r, q], [r, q]], false), OAK, 2.4);
+    }
+    c.restore();
+    c.save(); c.translate(2, 3); line(smooth(top), 'rgba(255,214,150,.35)', 4); c.restore();
+  });
+  ink(top, { width: 4.4, colour: OAK });
+  if (set) set(x, y, r);
+  else for (let i = 0; i < chairs; i++) { const a = o + (i / chairs) * 2 * Math.PI + rr(-0.2, 0.2); const p = [x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62]; if (R() < 0.5) plate(...p, r / 90); else mug(...p, r / 82); if (R() < 0.5) mug(x + Math.cos(a + 0.55) * r * 0.66, y + Math.sin(a + 0.55) * r * 0.66, r / 86); }
+  lit.push([x, y]);
+}
+
+/** A candle on a dish. */
+function candle(x, y) {
+  slab(blob(x, y, 13, 13, 0, 12), '#b08a44', { corners: false, dark: OAK });
+  fill(smooth(blob(x, y, 7, 7, 0.06, 10)), '#fff1cc');
+  leaf(x, y + 4, 15, -1.57, '#ffb838', '#c4521a', 0.3);
+}
+
+/** A woven rug with a border, a diamond and fringes. */
+function rug(x, y, w, h, turn, [ground, border, light]) {
+  c.save(); c.translate(x, y); c.rotate(turn);
+  for (const side of [-1, 1]) for (let q = -h / 2 + 3; q < h / 2; q += 6) line(straight([[side * w / 2, q], [side * (w / 2 + 11), q + rr(-3, 3)]], false), '#c7a77a', 2.2);
+  fill(straight(box(0, 0, w, h, 0, 2)), border);
+  fill(straight(box(0, 0, w - 26, h - 26)), ground);
+  for (const q of [16, 34]) line(straight(box(0, 0, w - q, h - q)), light, 2.2);
+  for (let q = -w / 2 + 40; q < w / 2 - 25; q += 26) for (const side of [-1, 1]) fill(straight([[q - 7, side * (h / 2 - 27)], [q, side * (h / 2 - 34)], [q + 7, side * (h / 2 - 27)], [q, side * (h / 2 - 20)]]), light);
+  for (const [m, col] of [[0.3, light], [0.24, border], [0.13, light]]) fill(straight([[-w * m, 0], [0, -h * m], [w * m, 0], [0, h * m]]), col);
+  for (let q = -h / 2; q < h / 2; q += 4) line(straight([[-w / 2, q], [w / 2, q]], false), 'rgba(20,6,10,.13)', 1.2);
+  ink(box(0, 0, w, h), { width: 3, colour: OAK, corners: true });
+  c.restore();
+}
+
+/** A winding staircase: steps around a post, each one up a bit lighter, with a rail on the outside. */
+function windingStairs(x, y, r, from) {
+  shadow(blob(x, y, r * 1.02, r * 1.02, 0, 26), r * 0.09, r * 0.13, 0.6, '#0a0306');
+  fill(smooth(blob(x, y, r, r, 0, 30)), '#160a0a');
+  const n = 17;
+  for (let i = 0; i < n; i++) {
+    const [a0, a1] = [from + (i / n) * 5.55, from + ((i + 1) / n) * 5.55];
+    const pts = wedge(x, y, r * 0.14, r * 0.96, a0, a1 + 0.02);
+    slab(pts, blend('#7a4628', '#dc9a5c', i / (n - 1)), { dark: OAK, width: 3, worn: 0.3 });
+    for (let k = 0; k < 2; k++) { const m = mix(a0, a1, rr(0.25, 0.8)); ink([[x + Math.cos(m) * r * 0.3, y + Math.sin(m) * r * 0.3], [x + Math.cos(m) * r * 0.9, y + Math.sin(m) * r * 0.9]], { width: 1.7, colour: 'rgba(42,21,16,.5)', closed: false }); }
+  }
+  for (const [w, col] of [[15, OAK], [9, '#a9693a'], [3, '#d99a5c']]) line(straight(Array.from({ length: 40 }, (_, i) => [x + Math.cos(from + 0.3 + i * 0.135) * r, y + Math.sin(from + 0.3 + i * 0.135) * r]), false), col, w);
+  for (let i = 0; i < 12; i++) { const a = from + 0.3 + i * 0.475; slab(blob(x + Math.cos(a) * r, y + Math.sin(a) * r, 9, 9, 0, 9), '#8a532e', { corners: false, dark: OAK }); }
+  slab(blob(x, y, r * 0.15, r * 0.15, 0, 14), '#b9763f', { corners: false, dark: OAK, width: 3.4 });
+  slab(blob(x, y, r * 0.075, r * 0.075, 0, 12), '#e0a263', { corners: false, dark: OAK });
+}
+
+/** A bottle that stands on a shelf, seen from the front. */
+function bottle(x, y, h, colour) {
+  const w = h * 0.36;
+  const pts = [[x - w / 2, y], [x - w / 2, y - h * 0.55], [x - w * 0.18, y - h * 0.72], [x - w * 0.18, y - h], [x + w * 0.18, y - h], [x + w * 0.18, y - h * 0.72], [x + w / 2, y - h * 0.55], [x + w / 2, y]];
+  fill(straight(pts), colour);
+  line(straight([[x - w * 0.24, y - h * 0.1], [x - w * 0.24, y - h * 0.5]], false), 'rgba(255,244,210,.55)', 2.4);
+  fill(straight(box(x + w * 0.04, y - h * 0.3, w * 0.62, h * 0.2)), 'rgba(240,220,176,.8)');
+  ink(pts, { width: 2.2, colour: OAK, corners: true });
+}
+
+/** The end of a keg on its side, with a tap. */
+function keg(x, y, r) {
+  slab(blob(x, y, r, r, 0, 18), '#6d4026', { corners: false, dark: OAK, width: 3.4 });
+  const lid = blob(x, y, r * 0.8, r * 0.8, 0, 18);
+  fill(smooth(lid), '#b27743');
+  inside(smooth(lid), () => { for (let q = -r; q < r; q += r * 0.36) line(straight([[x - r, y + q], [x + r, y + q]], false), 'rgba(42,21,16,.75)', 2); });
+  ink(lid, { width: 2.4, colour: OAK });
+  slab(box(x, y + r * 0.5, r * 0.18, r * 0.5, 0, 0.5), '#d9a441', { dark: OAK, width: 2 });
+  slab(box(x, y + r * 0.34, r * 0.5, r * 0.15, 0, 0.5), '#d9a441', { dark: OAK, width: 2 });
+}
+
+/** The wall behind the bar: shelves full of bottles over a row of kegs. Its top left corner is at x, y. */
+function shelves(x, y, w) {
+  slab(box(x + w / 2, y + 60, w, 132, 0, 1), '#4c2a1a', { dark: OAK, width: 4, worn: 0.1 });
+  for (const [dy, h] of [[44, 34], [118, 0]]) {
+    for (let q = x + 18; q < x + w - 14;) {
+      if (h) { if (R() < 0.86) bottle(q, y + dy, h * rr(0.75, 1.05), pick(['#3f7a4a', '#7d2a2c', '#c98a2e', '#3c6a86', '#6a3f7a', '#d9c79a'])); q += rr(15, 24); } else { keg(q + 14, y + dy - 34, 29); q += 68; }
+    }
+    slab(box(x + w / 2, y + dy + 5, w + 8, 11, 0, 1), '#9a5f36', { dark: OAK, width: 2.6 });
+  }
+  for (const q of [0, 1]) slab(box(x + w * q, y + 58, 15, 142, 0, 1), '#8a532e', { dark: OAK });
+}
+
+/** The top of the bar: long boards with mugs, bottles and a bowl on them. `pts`: from end to end, `wide`: how deep it is. */
+function counter(pts, wide) {
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const [long, turn] = [apart(a, b) + wide, Math.atan2(b[1] - a[1], b[0] - a[0])];
+    c.save(); c.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); c.rotate(turn);
+    fill(straight(box(9, 20, long, wide)), 'rgba(10,3,6,.55)');
+    slab(box(0, 0, long, wide, 0, 1), '#7a4526', { dark: OAK, width: 4.4 });
+    for (let k = 0; k < 3; k++) slab(box(0, -wide / 2 + 9 + (k + 0.5) * ((wide - 18) / 3), long - 16, (wide - 18) / 3 - 1, 0, 0.8), '#bb7841', { dark: OAK, width: 1.8, worn: 0.3 });
+    for (let k = 0; k < long / 26; k++) { const [u, v] = [rr(-long / 2 + 12, long / 2 - 90), rr(-wide / 2 + 12, wide / 2 - 12)]; ink([[u, v], [u + 30, v + rr(-2, 2)], [u + rr(50, 80), v]], { width: 1.7, colour: 'rgba(58,26,16,.5)', closed: false }); }
+    c.restore();
+    for (let d = 30; d < long - wide; d += rr(38, 82)) { const m = d / (long - wide); const p = [mix(a[0], b[0], m) + rr(-12, 12), mix(a[1], b[1], m) + rr(-14, 14)]; if (R() < 0.75) mug(...p, 1); else plate(...p, 0.95); }
+  }
+}
+
+/** A lute that leans on something. */
+function lute(x, y, s, turn) {
+  c.save(); c.translate(x, y); c.rotate(turn); c.scale(s, s);
+  const body = [[0, -34], [21, -18], [31, 10], [21, 36], [0, 44], [-21, 36], [-31, 10], [-21, -18]];
+  fill(smooth(moved(body, 6, 9)), 'rgba(12,4,6,.5)');
+  slab(box(0, -70, 11, 88, 0, 0.5), '#5a2f1c', { dark: OAK });
+  slab(box(0, -120, 19, 20, 0, 1), '#7a4526', { dark: OAK });
+  slab(body, '#cf8d49', { corners: false, dark: OAK, width: 3.4 });
+  fill(smooth(blob(0, 4, 9.5, 9.5, 0, 14)), '#2a110c');
+  line(smooth(blob(0, 4, 12.5, 12.5, 0, 14)), '#7a3f20', 2.4);
+  slab(box(0, 29, 25, 5, 0, 0.4), '#5a2f1c', { dark: OAK, width: 1.6 });
+  for (const k of [-3, -1, 1, 3]) line(straight([[k, 29], [k * 0.8, -112]], false), 'rgba(255,240,206,.75)', 0.9);
+  c.restore();
+}
+
+/** An evening in a tavern: a round hearth in the middle, the bar, a winding staircase, and a table where they play. */
+export function tavern() {
+  c.fillStyle = '#5f3a26';
+  c.fillRect(0, 0, W, H);
+  const hearth = place([0.5, 0.5], [0.5, 0.445]);
+  const [x, y] = hearth;
+  // The floor: long boards side by side, with nails where they end.
+  const board = 47;
+  for (let q = 0; q < W; q += board) for (let d = -rr(0, 400); d < H;) {
+    const long = rr(230, 520);
+    const pts = box(q + board / 2, d + long / 2, board - 1.6, long - 1.6, 0, 0.8);
+    slab(pts, pick(['#8a5a3a', '#7d5034', '#946241', '#865538']), { dark: OAK, width: 2.4, worn: 0.35, light: 0.13, spread: 0.07 });
+    inside(straight(pts), () => {
+      for (let i = 0; i < 6; i++) { const [a, b] = [q + rr(6, board - 6), d + rr(0, long)]; ink([[a, b], [a + rr(-3, 3), b + 40], [a, b + rr(70, 150)]], { width: 1.8, colour: 'rgba(48,22,16,.5)', closed: false }); }
+      if (R() < 0.3) { const [a, b] = [q + board * rr(0.35, 0.65), d + long * rr(0.2, 0.8)]; for (const k of [1, 0.6, 0.25]) line(smooth(blob(a, b, 9 * k, 17 * k, 0.05, 10)), 'rgba(48,22,16,.6)', 1.8); }
+    });
+    for (const k of [-1, 1]) for (const e of [9, long - 9]) fill(smooth(blob(q + board / 2 + k * 12, d + e, 2.2, 2.2, 0, 6)), OAK);
+    d += long;
+  }
+  patches('#2f1812', { size: 240, from: 0.5, to: 0.72, alpha: 0.4, seed: 9, how: 'multiply' });
+
+  // The walls: boards between heavy beams, windows, the door.
+  const thick = tall() ? 40 : 58;
+  for (let i = 0; i < 8; i++) { c.strokeStyle = 'rgba(12,4,6,.13)'; c.lineWidth = 14 + i * 15; c.strokeRect(thick, thick, W - 2 * thick, H - 2 * thick); }
+  for (const [a, b] of [[[0, thick / 2], [W, thick / 2]], [[0, H - thick / 2], [W, H - thick / 2]], [[thick / 2, 0], [thick / 2, H]], [[W - thick / 2, 0], [W - thick / 2, H]]]) {
+    const across = a[1] === b[1];
+    slab(box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, across ? W : thick, across ? thick : H, 0, 0), '#5c3420', { dark: OAK, width: 5, worn: 0 });
+    for (const k of [-0.2, 0.2]) ink(across ? [[0, a[1] + k * thick], [W / 2, a[1] + k * thick + 2], [W, a[1] + k * thick]] : [[a[0] + k * thick, 0], [a[0] + k * thick + 2, H / 2], [a[0] + k * thick, H]], { width: 3, colour: 'rgba(42,21,16,.7)', closed: false });
+    const n = Math.round((across ? W : H) / (tall() ? 240 : 300));
+    for (let i = 0; i <= n; i++) slab(box(mix(a[0], b[0], i / n), mix(a[1], b[1], i / n), thick * 1.22, thick * 1.22, 0, 1.5), '#99603a', { dark: OAK, width: 4 });
+  }
+  const windows = tall() ? [[0, 0.33], [1, 0.565], [0, 0.69]] : [[0, 0.3], [0, 0.7], [1, 0.7]];
+  for (const [u, v] of windows) {
+    const [px, py] = [u ? W - thick / 2 : thick / 2, v * H];
+    slab(box(px, py, thick * 0.9, 128, 0, 1), '#99603a', { dark: OAK });
+    for (const k of [-1, 0, 1]) { fill(straight(box(px, py + k * 38, thick * 0.55, 32)), '#7fa8d8'); line(straight(box(px, py + k * 38, thick * 0.55, 32)), OAK, 3); }
+  }
+  const [dx, dy] = [W * 0.5, H - thick / 2];
+  slab(box(dx, dy, 190, thick * 1.1, 0, 1), '#3b2014', { dark: OAK, width: 5 });
+  planks([dx - 82, dy], [dx + 82, dy], thick * 0.8, '#a9693a', { board: 27, dark: OAK });
+  rug(dx, H - thick - 48, 170, 72, 0, ['#5d6b52', '#39443a', '#a9b08a']);
+
+  const lit = [];
+  // The bar with its shelves, stools in front.
+  const [bx, bw] = tall() ? [66, 500] : [330, 860];
+  shelves(bx, thick + 6, bw);
+  const front = thick + (tall() ? 262 : 285);
+  counter([[bx + bw + 62, thick + 40], [bx + bw + 62, front], [bx + 12, front]], 68);
+  for (let i = 0; i < (tall() ? 5 : 7); i++) { const [px, py] = [bx + 60 + i * (tall() ? 112 : 124) + rr(-9, 9), front + 80 + rr(-7, 7)]; const p = blob(px, py, 25, 25, 0, 16); shadow(p, 7, 11, 0.5, '#0c0408'); slab(p, '#a9693a', { corners: false, dark: OAK, width: 3.4 }); line(smooth(blob(px, py, 17, 17, 0, 14)), 'rgba(42,21,16,.45)', 1.8); ink([[px - 18, py - 4], [px, py - 2], [px + 18, py - 5]], { width: 1.8, colour: 'rgba(42,21,16,.55)', closed: false }); }
+  // (The first light is the lamp beside the stairs.)
+  const lamp = tall() ? [W - 66, 350] : [W - 92, 500];
+  lit.push(lamp, [bx + 150, front], [bx + bw - 90, front]);
+  // The stairs in the other corner.
+  const [sx, sy, sr] = tall() ? [W - 158, 190, 118] : [W - 268, 268, 200];
+  windingStairs(sx, sy, sr, tall() ? 1.9 : 2.1);
+  // A small stage with a lute, a drum and a stool.
+  const [tx, ty, tw, th] = tall() ? [205, H - 208, 320, 280] : [262, H - 242, 400, 352];
+  fill(straight(box(tx + 13, ty + 18, tw, th)), 'rgba(12,4,6,.55)');
+  for (let q = 0; q < Math.round(th / 35); q++) slab(box(tx, ty - th / 2 + (q + 0.5) * (th / Math.round(th / 35)), tw, th / Math.round(th / 35) - 1, 0, 1), '#ad6c3c', { dark: OAK, width: 2.6 });
+  ink(box(tx, ty, tw, th), { width: 7, colour: OAK, corners: true });
+  const mat = blob(tx, ty, tw * 0.37, th * 0.36, 0, 30);
+  for (const [m, col] of [[1, '#5b1f2a'], [0.88, '#c9974e'], [0.8, '#8a2f34'], [0.48, '#c9974e'], [0.4, '#2f4a5c']]) fill(smooth(grown(mat, m)), col);
+  ink(mat, { width: 3, colour: OAK });
+  lute(tx - tw * 0.15, ty + 14, tall() ? 0.95 : 1.2, -0.5);
+  const drum = blob(tx + tw * 0.21, ty - th * 0.12, tall() ? 38 : 48, tall() ? 38 : 48, 0, 20);
+  shadow(drum, 9, 13, 0.5, '#0c0408'); slab(drum, '#8c2f2c', { corners: false, dark: OAK, width: 4 }); slab(grown(drum, 0.78), '#ecd9b4', { corners: false, dark: OAK, width: 3 });
+  for (const k of [-0.4, 0.5]) line(straight([[tx + tw * 0.21 - 26, ty - th * 0.12 + k * 22], [tx + tw * 0.21 + 22, ty - th * 0.12 - k * 26]], false), OAK, 7);
+  for (const k of [-0.4, 0.5]) line(straight([[tx + tw * 0.21 - 26, ty - th * 0.12 + k * 22], [tx + tw * 0.21 + 22, ty - th * 0.12 - k * 26]], false), '#d9a566', 3.6);
+  lit.push([tx - tw * 0.42, ty - th * 0.4], [tx + tw * 0.42, ty + th * 0.4]);
+
+  // Rugs, then tables on and around them.
+  const red = ['#8a2f2c', '#4e1a24', '#d9a45a'];
+  const blue = ['#2f5162', '#1d3040', '#c9a468'];
+  for (const [u, v, w, h, t, set] of tall() ? [[0.74, 0.66, 300, 190, 0.12, blue], [0.2, 0.56, 190, 130, -0.4, red]] : [[0.755, 0.735, 430, 270, -0.08, blue], [0.33, 0.6, 270, 175, 0.35, red], [0.66, 0.335, 230, 150, -0.3, red]]) rug(u * W, v * H, w, h, t, set);
+  /** The table where they play: a map, dice, and cards. */
+  const game = (px, py, r) => {
+    c.save(); c.translate(px, py); c.rotate(-0.2);
+    const sheet = box(0, 4, r * 1.12, r * 0.8, 0, 2);
+    slab(sheet, '#e4c88e', { dark: OAK, width: 2 });
+    for (let i = 0; i < 6; i++) line(straight([[-r * 0.56 + i * r * 0.19, -r * 0.36], [-r * 0.56 + i * r * 0.19, r * 0.44]], false), 'rgba(90,50,26,.3)', 1);
+    ink(blob(-r * 0.1, 0, r * 0.3, r * 0.22, 0.25, 12), { width: 2.2, colour: '#6b3a1c' });
+    for (const [u, v] of [[-0.2, 0], [-0.05, -0.08], [0.02, 0.1]]) ink([[u * r - 6, v * r + 5], [u * r, v * r - 6], [u * r + 6, v * r + 5]], { width: 2, colour: '#6b3a1c', closed: false });
+    c.restore();
+    smallDie(px + r * 0.36, py + r * 0.4, 12, '#d8443f'); smallDie(px + r * 0.1, py + r * 0.56, 11, '#4a86d8'); smallDie(px - r * 0.52, py + r * 0.28, 11, '#58b06a'); smallDie(px + r * 0.6, py - r * 0.12, 12, '#a45ad0');
+    for (const [a, d] of [[2.6, 0.72], [-1.2, 0.74], [0.5, 0.76], [-2.3, 0.72]]) mug(px + Math.cos(a) * r * d, py + Math.sin(a) * r * d, r / 105);
+  };
+  const tables = tall()
+    ? [[0.75, 0.655, 88, 5, game], [0.17, 0.35, 66, 3], [0.85, 0.32, 66, 3], [0.18, 0.585, 68, 3], [0.55, 0.8, 74, 4], [0.86, 0.82, 66, 3], [0.17, 0.745, 58, 3]]
+    : [[0.755, 0.73, 122, 5, game], [0.1, 0.42, 88, 4], [0.285, 0.44, 88, 4], [0.36, 0.76, 92, 4], [0.7, 0.33, 88, 4], [0.92, 0.5, 86, 3], [0.6, 0.8, 80, 3], [0.925, 0.845, 84, 3]];
+  for (const [u, v, r, n, set] of tables) roundTable(u * W, v * H, r, n, lit, set);
+  for (const [u, v] of tall() ? [[0.07, 0.235], [0.075, 0.262], [0.94, 0.42], [0.935, 0.445], [0.93, 0.93], [0.87, 0.945]] : [[0.05, 0.085], [0.05, 0.145], [0.095, 0.085], [0.045, 0.21], [0.71, 0.075], [0.745, 0.08], [0.72, 0.13]]) barrel(u * W, v * H, rr(26, 33));
+
+  // The hearth: two rings of field stones around embers and logs.
+  const r = tall() ? 138 : 176;
+  fill(smooth(blob(x, y, r * 1.14, r * 1.14, 0.03, 26)), 'rgba(14,5,6,.6)');
+  for (const [q, n, size, colour] of [[0.96, 21, 0.165, '#8b8078'], [0.71, 17, 0.135, '#a8978a']]) for (let i = 0; i < n; i++) { const a = (i / n) * 2 * Math.PI + rr(-0.03, 0.03); const p = blob(x + Math.cos(a) * r * q, y + Math.sin(a) * r * q, r * size * rr(0.75, 0.9), r * size * rr(0.85, 1.02), 0.09, 10, a); slab(p, colour, { corners: false, dark: '#1d1114', width: 4, spread: 0.16 }); }
+  fill(smooth(blob(x, y, r * 0.57, r * 0.57, 0.03, 22)), '#1c0c0a');
+  for (let i = 0; i < 90; i++) { const [a, d] = [rr(0, 6.3), Math.sqrt(R()) * r * 0.53]; const p = blob(x + Math.cos(a) * d, y + Math.sin(a) * d, rr(5, 11), rr(4, 9), 0.2, 7); fill(smooth(p), pick(['#3a1a14', '#6a2614', '#c4481a', '#f0801f', '#2a1210'])); }
+  for (let i = 0; i < 6; i++) { const a = 0.4 + (i / 6) * 2 * Math.PI; slab(box(x + Math.cos(a) * r * 0.26, y + Math.sin(a) * r * 0.26 + 8, r * 0.46, r * 0.115, a, 1.5), '#5c3220', { dark: '#160a0a', width: 3 }); }
+
+  // Evening: brown shade, moonlight at the windows, and everything warm that burns.
+  wash('#a88a86', 0.55);
+  edges('#1c0c12', 0.9, 0.42);
+  for (const [u, v] of windows) { const px = u ? W - thick : thick; glow(px + (u ? -90 : 90), v * H + 20, 210, '#7fa6e8', 0.5, 'soft-light'); glow(px + (u ? -40 : 40), v * H + 6, 130, '#6f94dc', 0.3); }
+  glow(x, y, Math.min(W, H) * 0.95, '#ff9a3c', 0.85, 'soft-light');
+  glow(x, y, Math.min(W, H) * 0.5, '#ff7a22', 0.4);
+  glow(...(tall() ? [W - 158, 190, 170] : [W - 268, 268, 290]), '#ffb060', 0.6, 'soft-light');
+  for (const [px, py] of lit) { glow(px, py, 210, '#ffab4a', 0.75, 'soft-light'); glow(px, py, 95, '#ff9a38', 0.42); candle(px, py); }
+  glow(x, y, r * 1.1, '#ff8a2a', 0.5);
+  flames(x, y + r * 0.12, r * 0.4);
+  for (let i = 0; i < 40; i++) { const [a, d] = [rr(0, 6.3), rr(0.3, 1.5) * r]; glow(x + Math.cos(a) * d, y + Math.sin(a) * d - 20, rr(4, 8), '#ffc05a', 0.9); }
+}
+
 /** All of them, by the name of their file. The seed decides everything that is left to chance. */
-const SCENES = { map: [map, 11], forest: [forest, 5], town: [town, 23], dungeon: [dungeon, 8], temple: [temple, 14] };
+const SCENES = { map: [map, 11], forest: [forest, 5], town: [town, 23], dungeon: [dungeon, 8], temple: [temple, 14], table: [table, 31], tavern: [tavern, 6] };
 
 /** Draws a scenery on a new canvas: wide (2400 by 1500 units) or tall (960 by 1920), at `scale` pixels per unit. */
 export function draw(id, high, scale) {

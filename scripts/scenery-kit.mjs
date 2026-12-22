@@ -74,6 +74,18 @@ export function patches(colour, { size = 200, from = 0.45, to = 0.65, alpha = 1,
   c.restore();
 }
 
+/** Colours every pixel by itself. `colour` gets a place in drawing units and writes red, green and blue (0 to 255) in the list it is given. */
+export function pixels(colour) {
+  const { width, height } = c.canvas;
+  const data = c.createImageData(width, height);
+  const rgb = [0, 0, 0];
+  for (let j = 0, i = 0; j < height; j++) for (let k = 0; k < width; k++, i += 4) {
+    colour((k / width) * W, (j / height) * H, rgb);
+    data.data[i] = rgb[0]; data.data[i + 1] = rgb[1]; data.data[i + 2] = rgb[2]; data.data[i + 3] = 255;
+  }
+  c.putImageData(data, 0, 0);
+}
+
 // ---- Shapes: lists of points
 
 /** A smooth line through points, as a path. */
