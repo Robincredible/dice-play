@@ -3,12 +3,14 @@
 // card also has the dice to roll next, a bonus, advantage and the looks to pick from, for all dice or
 // for each one its own; all of it is remembered in this browser.
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
-// draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts.)
+// draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts,
+// lighter graphics for slower devices in smooth.ts.)
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, unitQuat, type DieType, type Quat, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, readBonus, readLooks, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { eachDie, makeHistory } from './history.js';
 import { makeShake } from './shake.js';
+import { makeSmooth } from './smooth.js';
 import { makeDiceSound } from './sound.js';
 
 /** A D20 seen from the front, for when a die's picture can't load. */
@@ -81,6 +83,7 @@ export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
   const shake = makeShake(() => roll());
   const past = makeHistory(el, () => refit());
+  const smooth = makeSmooth(MOST_DICE);
   const cards = document.createElement('div');
   cards.className = 'dice-cards';
   cards.setAttribute('role', 'status');
@@ -94,11 +97,25 @@ export function makeTable(el: HTMLElement): Table {
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let picked = -1; // which of the chosen dice the next look is for (-1: all of them)
   let frame = 0;
+  let later: ReturnType<typeof setTimeout> | undefined; // the timer of getReady()
   /** Stops the sounds that are still planned (set when there are any). */
   let hush = () => {};
 
   /** The drawing side, made the first time it's needed. */
   const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
+
+  /**
+   * Gets the chosen dice ready to be drawn, one kind at a time and in between other things. Else it would all have to
+   * happen in the first picture of the next roll, and the dice would stand still and then jump ahead.
+   */
+  function getReady() {
+    clearTimeout(later);
+    later = setTimeout(() => {
+      if (busy || !ready) return; // (throwDice does what is left)
+      const looks = myLooks();
+      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i])))) getReady();
+    }, 60);
+  }
 
   // ---- Where the dice are
 
@@ -261,7 +278,10 @@ export function makeTable(el: HTMLElement): Table {
     if (hand && ready) { shots.push(carry(hand, now)); moving = true; }
     // (Dice further from the camera first, so a nearer one covers them.)
     shots.sort((a, b) => dot(a.position, TO_CAMERA) - dot(b.position, TO_CAMERA));
-    ready?.draw(shots, !moving); // (the last picture, when all lie still, is the sharpest)
+    const many = (t?.dice.length || 0) + (hand ? 1 : 0);
+    if (moving) smooth.picture(now, many);
+    else smooth.still();
+    ready?.draw(shots, !moving, smooth.level(many)); // (the last picture, when all lie still, is the sharpest)
     return moving;
   }
 
@@ -454,6 +474,7 @@ export function makeTable(el: HTMLElement): Table {
       }
       show();
       if (e.detail) (document.activeElement as HTMLElement | null)?.blur?.(); // (a real click: so space and Enter roll again. With the keys you stay where you are.)
+      getReady();
       if (card.offsetHeight !== high) refit(); // (the row to pick a die came or went: the dice up close get the room that is left)
       animate();
     };
@@ -497,6 +518,8 @@ export function makeTable(el: HTMLElement): Table {
     const speed = el.clientHeight > el.clientWidth ? 20 : 16;
     // Several dice are thrown together and hit each other. (Without WebGL there are no edges to keep them in.)
     const rolls = types.length > 1 ? rollDice(types, speed, v?.walls() || []) : [rollDie(types[0]!, speed)];
+    // (Usually this is done already, see getReady. It has to be before the clock starts.)
+    types.forEach((type, i) => v?.prepare(type, designById(looks[i])));
     // They are thrown from behind the viewer: start just before the first one comes into the picture.
     let from = 0;
     while (v && !calm && from < 2 && !rolls.some((r) => v.inView(r.at(from).position, MIDDLE))) from += 1 / 60;

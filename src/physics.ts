@@ -35,9 +35,16 @@ export const mulQuat = (a: Quat, b: Quat): Quat => [
 export const unitQuat = (q: Quat): Quat => { const l = Math.hypot(...q) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; };
 /** Turns a point by a rotation. */
 export function rotate(q: Quat, v: Vec3): Vec3 {
-  const u: Vec3 = [q[0], q[1], q[2]];
-  const t = cross(u, v);
-  return addScaled(addScaled(v, t, 2 * q[3]), cross(u, t), 2);
+  // (v + 2w·(u×v) + 2·u×(u×v), where u is the quaternion's x, y, z. Written out, because a roll does this very often.)
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const tx = y * v[2] - z * v[1];
+  const ty = z * v[0] - x * v[2];
+  const tz = x * v[1] - y * v[0];
+  return [
+    v[0] + tx * (2 * w) + (y * tz - z * ty) * 2,
+    v[1] + ty * (2 * w) + (z * tx - x * tz) * 2,
+    v[2] + tz * (2 * w) + (x * ty - y * tx) * 2,
+  ];
 }
 
 // ---------------------------------------------------------------- the dice's shapes
@@ -355,6 +362,46 @@ interface Body {
 /** Where two dice touch: the direction from a to b, how deep they are in each other, and the place. */
 interface Contact { normal: Vec3; depth: number; place: Vec3 }
 
+/** The direction in which two dice had a gap between them the last time: out of a face of one of them, or at a right angle to an edge of each. Null: there was none. */
+type Gap = { one: Body; other: Body; sign: 1 | -1; face: Vec3 } | { edge: Vec3; edge2: Vec3 } | null;
+/** Two dice of a throw, and the last gap between them. */
+interface Pair { a: Body; b: Body; gap: Gap }
+
+/** How far the furthest of these corners reaches in a direction. (A plain loop: this runs many thousands of times in a roll.) */
+function reachOf(corners: Vec3[], x: number, y: number, z: number): number {
+  let most = -Infinity;
+  for (let i = 0; i < corners.length; i++) {
+    const c = corners[i]!;
+    const d = c[0] * x + c[1] * y + c[2] * z;
+    if (d > most) most = d;
+  }
+  return most;
+}
+/** How deep two dice are in each other along a direction from a to b (0 or less: there's a gap). */
+const deepAlong = (a: Body, b: Body, apart: Vec3, n: Vec3) => reachOf(a.corners, n[0], n[1], n[2]) + reachOf(b.corners, -n[0], -n[1], -n[2]) - dot(apart, n);
+
+/** The direction at a right angle to an edge of each die, from a to b. Null when the edges are as good as parallel (the faces have looked there). */
+function acrossEdges(e: Vec3, o: Vec3, apart: Vec3): Vec3 | null {
+  const n = cross(e, o);
+  const long = Math.hypot(n[0], n[1], n[2]);
+  if (long < 0.05) return null;
+  const s = (dot(n, apart) < 0 ? -1 : 1) / long;
+  return [n[0] * s, n[1] * s, n[2] * s];
+}
+
+/** Whether the gap between two dice from the last time is still there. Dice move very little in a step, so it nearly always is, and then there is no need to look in every other direction. */
+function stillApart(pair: Pair, apart: Vec3): boolean {
+  const { a, b, gap } = pair;
+  if (!gap) return false;
+  if ('face' in gap) {
+    const n = rotate(gap.one.rot, gap.face);
+    const middle = dot(apart, n) * gap.sign;
+    return middle >= 0 && gap.one.shape.rest - middle + reachOf(gap.other.corners, -n[0], -n[1], -n[2]) <= 0;
+  }
+  const n = acrossEdges(rotate(a.rot, gap.edge), rotate(b.rot, gap.edge2), apart);
+  return Boolean(n) && deepAlong(a, b, apart, n!) <= 0;
+}
+
 /** The corners (from the middle of the page) of a die that reach furthest in a direction: one, or all of an edge or face. */
 function furthest(b: Body, way: Vec3, room: number): Vec3[] {
   const most = Math.max(...b.corners.map((c) => dot(c, way)));
@@ -369,10 +416,12 @@ const middleOf = (points: Vec3[]): Vec3 => points.reduce((sum, p) => addScaled(s
  * angle to an edge of each. If there is a gap nowhere, the direction in which they are the least
  * deep in each other is the one they push each other away in.
  */
-function touch(a: Body, b: Body): Contact | null {
+function touch(pair: Pair): Contact | null {
+  const { a, b } = pair;
   const apart = addScaled(b.pos, a.pos, -1);
   const reach = a.shape.reach + b.shape.reach;
-  if (dot(apart, apart) > reach * reach) return null;
+  if (dot(apart, apart) > reach * reach || stillApart(pair, apart)) return null;
+  pair.gap = null;
   let depth = Infinity;
   let normal: Vec3 = [0, 1, 0];
   let face: Body | null = null;
@@ -381,27 +430,19 @@ function touch(a: Body, b: Body): Contact | null {
     const n = rotate(one.rot, f.normal);
     const middle = dot(apart, n) * sign;
     if (middle < 0) continue; // (a face on the far side)
-    let nearest = Infinity;
-    for (const c of other.corners) nearest = Math.min(nearest, dot(c, n));
-    const deep = one.shape.rest - middle - nearest;
-    if (deep <= 0) return null;
+    const deep = one.shape.rest - middle + reachOf(other.corners, -n[0], -n[1], -n[2]);
+    if (deep <= 0) { pair.gap = { one, other, sign, face: f.normal }; return null; }
     if (deep < depth) { depth = deep; normal = [n[0] * sign, n[1] * sign, n[2] * sign]; face = one; }
   }
   // Edge against edge. (A face wins when it's close, because its direction is steadier.)
   const others = b.shape.edges.map((e) => rotate(b.rot, e));
   for (const edge of a.shape.edges) {
     const e = rotate(a.rot, edge);
-    for (const o of others) {
-      let n = cross(e, o);
-      const long = Math.hypot(n[0], n[1], n[2]);
-      if (long < 0.05) continue; // (as good as parallel: the faces have looked there)
-      const s = (dot(n, apart) < 0 ? -1 : 1) / long;
-      n = [n[0] * s, n[1] * s, n[2] * s];
-      let [most, least] = [-Infinity, Infinity];
-      for (const c of a.corners) most = Math.max(most, dot(c, n));
-      for (const c of b.corners) least = Math.min(least, dot(c, n));
-      const deep = most - least - dot(apart, n);
-      if (deep <= 0) return null;
+    for (let k = 0; k < others.length; k++) {
+      const n = acrossEdges(e, others[k]!, apart);
+      if (!n) continue;
+      const deep = deepAlong(a, b, apart, n);
+      if (deep <= 0) { pair.gap = { edge, edge2: b.shape.edges[k]! }; return null; }
       if (deep < depth * 0.95 - 0.002) { depth = deep; normal = n; face = null; }
     }
   }
@@ -454,6 +495,7 @@ function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
     corners: shape.corners.map((c) => rotate(start.rotation, c)),
     still: 0, coming: true, leaning: 0, path: [], end: 0, impacts: [], touches: 0, moved: !lying,
   }));
+  const all: Pair[] = bodies.flatMap((a, k) => bodies.slice(k + 1).map((b) => ({ a, b, gap: null })));
   for (let i = 0; bodies.some((b) => !b.rests); i++) {
     const now = i * STEP;
     if (now > (bodies.length > 1 ? MAX_SECONDS_GROUP : MAX_SECONDS)) return null;
@@ -462,10 +504,10 @@ function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
 
     // The dice touching each other, and how fast each two should part (their bounce).
     const pairs: { a: Body; b: Body; n: Vec3; ra: Vec3; rb: Vec3; depth: number; part: number; push: number }[] = [];
-    for (let k = 0; k < bodies.length; k++) for (let l = k + 1; l < bodies.length; l++) {
-      const [a, b] = [bodies[k]!, bodies[l]!];
+    for (const pair of all) {
+      const { a, b } = pair;
       if (a.rests && b.rests) continue;
-      const found = touch(a, b);
+      const found = touch(pair);
       if (!found) continue;
       const { normal: n, depth, place } = found;
       const [ra, rb] = [addScaled(place, a.pos, -1), addScaled(place, b.pos, -1)];
@@ -477,7 +519,7 @@ function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
     }
 
     // The corners touching the table, and how fast each should leave it.
-    const touching = bodies.flatMap((b) => (b.rests || b.lying ? [] : b.corners.filter((r) => b.pos[1] + r[1] < 0.004).map((r) => {
+    const touching = bodies.flatMap((b) => (b.rests || b.lying || b.pos[1] > b.shape.reach + 0.004 ? [] : b.corners.filter((r) => b.pos[1] + r[1] < 0.004).map((r) => {
       const down = speedAt(b, r)[1];
       return { b, r, leave: down < -1.2 ? -down * BOUNCE : 0, push: 0 };
     })));
@@ -580,7 +622,7 @@ function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
     }
     for (const b of bodies) {
       if (b.rests) continue;
-      const lowest = Math.min(...b.corners.map((c) => b.pos[1] + c[1]));
+      const lowest = b.pos[1] - reachOf(b.corners, 0, -1, 0);
       if (lowest < 0) b.pos = [b.pos[0], b.pos[1] - lowest, b.pos[2]];
       const quiet = Math.hypot(...b.vel) < 0.25 && Math.hypot(...b.spin) < 0.3 && liesFlat(b) && b.still >= 0;
       b.still = quiet ? b.still + 1 : 0;

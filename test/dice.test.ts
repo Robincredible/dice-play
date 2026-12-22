@@ -1,10 +1,11 @@
-// The dice themselves: that every die is right and fair, that dice thrown by hand behave, and that rolls add up.
+// The dice themselves: that every die is right and fair, that dice thrown by hand behave, and that rolls add up. And the small choices the page makes, such as when to draw lighter.
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
 import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
+import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -223,6 +224,25 @@ test('a shake is a few hard swings back and forth, not a bump or a walk', () => 
   assert.equal(shakes(3, (t) => (t < 0.1 ? 40 : 0)), 0, 'one bump');
   assert.equal(shakes(3, (t) => (t < 0.1 ? 30 : t < 0.2 ? -30 : 0)), 0, 'picked up and stopped');
   assert.equal(shakes(5, swing(22, 0.5)), 0, 'slow swings');
+});
+
+test('graphics get lighter after a slow roll, but not for a hiccup or on a screen that shows 30 pictures a second', () => {
+  /** So many pictures with this much time between them. */
+  const run = (n: number, gap: number) => Array<number>(n).fill(gap);
+  assert.ok(!fellBehind(run(200, 16.7), 16.7), 'smooth');
+  assert.ok(!fellBehind([...run(200, 16.7), 240, 130, 90], 16.7), 'a hiccup');
+  assert.ok(fellBehind([...run(100, 16.7), ...run(40, 33.4)], 16.7), 'often late');
+  assert.ok(fellBehind(run(60, 50), 33.4) && !fellBehind(run(60, 33.4), 33.4), 'Low Power Mode: only slower than 30 a second is slow');
+  assert.ok(!fellBehind(run(200, 16.7), 8.3), '60 a second is smooth enough on a faster screen');
+  assert.ok(!fellBehind(run(10, 50), 16.7), 'too short to say');
+  assert.deepEqual(lighter([0, 0, 0, 0, 0, 0], 5), [0, 0, 0, 0, 1, 1]);
+  assert.deepEqual(lighter([0, 0, 0, 0, 1, 1], 6), [0, 0, 0, 0, 1, 2]);
+  assert.deepEqual(lighter([0, 0, 0, 0, 1, 2], 2), [0, 1, 1, 1, 1, 2]);
+  assert.deepEqual(lighter(run(6, LIGHTEST), 1), run(6, LIGHTEST));
+  const day = 24 * 3600 * 1000;
+  assert.deepEqual(readLevels('1000:0,0,0,0,1,2', 6, 1000 + day), [0, 0, 0, 0, 1, 2]);
+  for (const bad of ['1000:0,0,0,0,1,3', '1000:0,0', 'x:0,0,0,0,1,1', '', null]) assert.deepEqual(readLevels(bad, 6, 1000), run(6, 0));
+  assert.deepEqual(readLevels('1000:0,0,0,0,1,2', 6, 1000 + 8 * day), run(6, 0), 'the finest gets another chance after a week');
 });
 
 test('a saved scenery that does not exist becomes the default, and every scenery has its pictures', () => {
