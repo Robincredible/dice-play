@@ -1,5 +1,5 @@
 // Makes the background pictures for the Scenery setting: site/scenery/<name>-wide.webp for computers,
-// <name>-tall.webp for phones, and <name>-small.webp for the button. The drawing itself is in
+// <name>-huge.webp for 4K screens, <name>-tall.webp for phones, and <name>-small.webp for the button. The drawing itself is in
 // scenery-art.mjs. "Default" is the page's own background, so it only gets a small picture.
 //
 // Run it again after changing a drawing. Like make-pictures.mjs it needs a browser it can control, and
@@ -19,19 +19,20 @@ const ALL = ['map', 'forest', 'town', 'dungeon', 'temple', 'table', 'tavern', 'd
 const names = process.argv.length > 2 ? process.argv.slice(2) : ALL;
 const FOLDER = join(SITE, 'scenery');
 
-/** (Runs in the browser.) Draws one scenery and gives its three files as data addresses. */
+/** (Runs in the browser.) Draws one scenery and gives its four files as data addresses. */
 async function paint(name) {
   const { draw } = await import('/art/scenery-art.mjs');
   await document.fonts.load('40px "IM Fell English SC"');
   /** The picture as a file, at some quality. */
   const file = (canvas, quality) => canvas.toDataURL('image/webp', quality);
   const [wide, tall] = [draw(name, false, 1), draw(name, true, 1.25)];
+  const huge = draw(name, false, 1.6); // (3840 pixels wide)
   const small = document.createElement('canvas');
   [small.width, small.height] = [240, 150];
   const pen = small.getContext('2d');
   pen.imageSmoothingQuality = 'high';
   pen.drawImage(wide, 0, 0, 240, 150);
-  return [['wide', file(wide, 0.8)], ['tall', file(tall, 0.78)], ['small', file(small, 0.82)]];
+  return [['wide', file(wide, 0.8)], ['huge', file(huge, 0.8)], ['tall', file(tall, 0.78)], ['small', file(small, 0.82)]];
 }
 
 await mkdir(FOLDER, { recursive: true });
