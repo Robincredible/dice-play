@@ -95,8 +95,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-less b { min-width: calc(16 * var(--px)); height: calc(16 * var(--px)); border-radius: calc(8 * var(--px)); background: #e50914; color: #fff; font-size: calc(11 * var(--px)); line-height: calc(16 * var(--px)); text-align: center; }
 .dice-less:not(:disabled):hover b { font-size: 0; }
 .dice-less:not(:disabled):hover b::before { content: "\2212"; font-size: calc(13 * var(--px)); }
-/* What is done with the roll: a bonus, advantage, and (on a phone) shaking. */
-.dice-extra { display: flex; justify-content: center; align-items: center; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; }
+/* What is done with the roll: a bonus, advantage, and (on a phone) shaking and gravity. */
+.dice-extra { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; }
 .dice-extra > div { display: flex; align-items: center; border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-extra span b { display: inline-block; min-width: calc(24 * var(--px)); text-align: center; font-variant-numeric: tabular-nums; }
 .dice-extra button { height: calc(28 * var(--px)); touch-action: manipulation; }

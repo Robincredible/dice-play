@@ -6,6 +6,8 @@ import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide,
 import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
+import { leanOf, tipped } from '../src/tilt.ts';
+import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
@@ -142,6 +144,64 @@ test('dice thrown by hand start where they were held, stay between the walls and
     }
     assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
   }
+});
+
+/** Rolls some dice, tilts the table (`lean` at so many seconds) until they lie still again, and gives what they do then. */
+function tilt(types: DieType[], random: () => number, lean: (t: number) => { x: number; z: number }) {
+  const rolls = types.length > 1 ? rollDice(types, 20, PHONE, random) : types.map((type) => rollDie(type, 16, random, 1));
+  const table = makeTumble(types.map((type, i) => ({ type, motion: rolls[i]!.motion(rolls[i]!.seconds), rests: true })), PHONE, lean(0), random);
+  let t = 0;
+  while (t < 1 / 60 || !table.still()) {
+    table.go(1 / 60, lean(t));
+    t += 1 / 60;
+    assert.ok(t < 30, 'they stop');
+  }
+  return { rolls, ends: table.dice.map((d) => ({ number: d.number(), ...d.motion() })), seconds: t };
+}
+
+test('tilting the table brings dice to the lower side, flat next to each other', () => {
+  const random = seeded(31);
+  for (const [x, z] of [[0.4, 0], [-0.4, 0], [0, 0.8], [0, -0.4]] as const) for (let i = 0; i < 12; i++) {
+    const types = Array.from({ length: 1 + (i % 6) }, () => ALL[Math.floor(random() * ALL.length)]![0]);
+    const { ends } = tilt(types, random, () => ({ x, z }));
+    if (types.length === 1) assert.ok(ends[0]!.position[0] * Math.sign(x) + ends[0]!.position[2] * Math.sign(z) > (x ? 2.5 : 4), 'it went there');
+    for (const [k, a] of ends.entries()) {
+      assert.ok(Math.abs(a.position[1] - shapeOf(types[k]!).rest) < 1e-6 && rotate(a.rotation, topSide(shapeOf(types[k]!), a.rotation).normal)[1] > 0.9999, 'flat on the table');
+      assert.ok(PHONE.every((w) => a.position[0] * w.nx + a.position[2] * w.nz < w.far + 0.1), 'in view');
+      ends.slice(k + 1).forEach((b, n) => assert.ok(Math.hypot(a.position[0] - b.position[0], a.position[2] - b.position[2]) > shapeOf(types[k]!).rest + shapeOf(types[k + 1 + n]!).rest - 0.1, 'not in each other'));
+    }
+  }
+});
+
+test('dice on a flat table stay where they are, with their number', () => {
+  const { rolls, ends } = tilt(['d20', 'd6', 'd4'], seeded(5), () => ({ x: 0.1, z: -0.1 }));
+  rolls.forEach((r, i) => {
+    assert.equal(ends[i]!.number, r.number);
+    assert.deepEqual(ends[i]!.position, r.motion(r.seconds).position);
+  });
+});
+
+test('a tilted die is fair, also when it always starts from the same number and is only tipped for a moment', () => {
+  const random = seeded(32);
+  for (const [type, many] of ALL) for (const [moment, each] of [[0.2, 30], [9, 15]] as const) {
+    const counts = new Array<number>(many + 1).fill(0);
+    for (let i = 0; i < many * each; i++) counts[tilt([type], random, (t) => (t < moment ? { x: 0.3, z: 0 } : { x: 0, z: 0 })).ends[0]!.number]!++;
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('the lean follows the phone, also when the page is turned on it, and only a real tilt counts', () => {
+  /** Rounds a lean, so it can be compared. (Adding 0 makes a zero of minus zero.) */
+  const lean = (beta: number, gamma: number, turned: number) => { const { x, z } = leanOf(beta, gamma, turned); return [Math.round(x * 100) / 100 + 0, Math.round(z * 100) / 100 + 0]; };
+  assert.deepEqual(lean(0, 0, 0), [0, 0], 'flat');
+  assert.deepEqual(lean(90, 0, 0), [0, 1], 'held upright: down is the bottom of the page');
+  assert.deepEqual(lean(0, 30, 0), [0.5, 0], 'its right side down');
+  assert.deepEqual(lean(0, -30, 90), [0, 0.5], 'on its left side: that is the bottom of the page now');
+  assert.deepEqual(lean(0, 30, 270), [0, 0.5], 'on its right side');
+  const [flat, held] = [{ x: 0, z: 0 }, { x: 0, z: 0.6 }];
+  assert.ok(!tipped(flat, { x: 0.1, z: 0.1 }) && !tipped(held, { x: 0.05, z: 0.65 }), 'a trembling hand');
+  assert.ok(tipped(flat, held) && tipped(held, { x: 0.3, z: 0.6 }) && tipped(held, { x: 0, z: 0.9 }));
+  assert.ok(!tipped(held, flat) && !tipped(held, { x: 0, z: 0.3 }), 'laid down on a table');
 });
 
 test('dice add up: a die with tens and a D10 make 1 to 100', () => {
