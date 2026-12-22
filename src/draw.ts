@@ -218,11 +218,11 @@ vec4 medium(vec3 p) {
     vec3 flake = f.y < .5 ? vec3(.86, .06, .16) : f.y < .72 ? vec3(1., .25, .62) : f.y < .88 ? vec3(1., .93, .80) : vec3(1., .62, .05);
     return vec4(mix(c, flake, f.x), 1.25 + f.x * 22.);
   }
-  if (uResin == 2) { // Tide: milky blue waves under light, see-through aqua (without a colour of its own it would look gray)
-    float top = -.02 + (noise(vec3(p.x * 2.4, 3., p.z * 2.4)) - .5) * 1.3;
-    float milk = smoothstep(.07, -.07, p.y - top);
-    vec3 c = mix(vec3(.0, .40, .66), vec3(.06, .70, .88), smoothstep(-.9, .3, p.y + noise(p * 3.) * .3));
-    return vec4(mix(vec3(.24, .96, .96), c, milk), 1.6 + milk * 5.5);
+  if (uResin == 2) { // Tide: a milky blue cloud in clear resin
+    float top = .14 + (noise(p * 1.7 + 2.) - .5) * 2.;
+    float milk = smoothstep(.10, -.10, p.y - top);
+    vec3 c = mix(vec3(.02, .58, .86), vec3(.10, .84, 1.), smoothstep(-.9, .3, p.y + noise(p * 3.) * .3));
+    return vec4(mix(vec3(.45, .92, 1.), c, milk), .22 + milk * 7.);
   }
   if (uResin == 3) { // Lagoon: clear teal full of gold dust
     vec2 a = bits(p, 13., .13, vec3(.17)), b = bits(p + 5., 23., .16, vec3(.22));
@@ -340,11 +340,11 @@ void main() {
   float n0 = float(back);
   float far = texture(uNumbers, (vec2(mod(n0, 5.), floor(n0 / 5.)) + at) / vec2(5., 4.), 1.).a;
   vec3 behind = room(uTurn * reflect(ray, -f)) * .30 + vec3(.40) * smoothstep(.04, .0, out2 - out1);
-  if (uResin > 5) { // (clear resin: the shine at the back gets the clear part's own colour, or it looks gray)
-    // (An edge thinner than a pixel is drawn wider and fainter, or it turns into dots.)
-    float gap = out2 - out1, thin = fwidth(gap);
-    behind = uBlend[0] * (dot(room(uTurn * reflect(ray, -f)), vec3(.11)) + .5 * smoothstep(.05 + thin, .0, gap) * .05 / (.05 + thin));
-  }
+  // (Clear resin would show the white lamp as a gray patch: there the shine at the back gets a colour, Tide's is blue with icy edges, the others' is that of their clear part.)
+  // (An edge thinner than a pixel is drawn wider and fainter, or it turns into dots.)
+  float gap = out2 - out1, thin = fwidth(gap), edge = smoothstep(.05 + thin, .0, gap) * .05 / (.05 + thin);
+  if (uResin == 2) behind = room(uTurn * reflect(ray, -f)) * vec3(.06, .19, .29) + vec3(.50, .85, .95) * edge;
+  if (uResin > 5) behind = uBlend[0] * (dot(room(uTurn * reflect(ray, -f)), vec3(.11)) + .5 * edge);
   c += clear * mix(behind, uInk.rgb * .7, far * .8);
   clear *= 1. - far * .7 - .10;
   if (uResin > 6) {
