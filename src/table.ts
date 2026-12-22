@@ -4,7 +4,7 @@
 // remembered in this browser.
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts.)
-import { blend, mulQuat, rollDie, rollFromHand, shapeOf, showSide, unitQuat, type DieType, type Quat, type Roll, type Vec3 } from './physics.js';
+import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, unitQuat, type DieType, type Quat, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, readBonus, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { eachDie, makeHistory } from './history.js';
@@ -20,9 +20,13 @@ const PICK_UP = 6;
 const SWING = 90;
 /** How long the zoom to the result takes (milliseconds), and how much of the page's height a die then fills at most. */
 const ZOOM = 750;
+const BACK = 400; // going back to the table is quicker: a thrown die may hit them there
 const CLOSE = 0.74;
 /** A D6 straight from the front is just a square: it leans back and aside a little, so it stays a die. */
 const LEAN: Quat = unitQuat([0.13, 0.11 * PICTURE_UP[1], 0.11 * PICTURE_UP[2], 1]);
+
+/** All dice on the table are seen by one camera that looks at the middle of the page. */
+const MIDDLE: Spot = { x: 0, y: 0 };
 
 /** What the page can do with the table. */
 export interface Table {
@@ -34,8 +38,8 @@ export interface Table {
   lay(): void;
 }
 
-/** One die on the table: its roll, when it started, where on the screen, (once it lies still) what you grab it by, and whether it doesn't count (the lower D20 with advantage). */
-interface Die { type: DieType; roll: Roll; from: number; start: number; spot: Spot; grip: HTMLElement | null; close?: Pose; out?: boolean }
+/** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), and whether it doesn't count (the lower D20 with advantage). */
+interface Die { type: DieType; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean }
 /** How a die is held up close to show its number. */
 interface Pose { position: Vec3; rotation: Quat; spot: Spot }
 /** The dice on the table: their look, whether all of them have stopped, their card, and how close they are. */
@@ -82,6 +86,8 @@ export function makeTable(el: HTMLElement): Table {
   let hint: HTMLElement | null = null; // "Tap to roll", until the first roll
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let frame = 0;
+  /** Stops the sounds that are still planned (set when there are any). */
+  let hush = () => {};
 
   /** The drawing side, made the first time it's needed. */
   const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
@@ -89,26 +95,26 @@ export function makeTable(el: HTMLElement): Table {
   // ---- Where the dice are
 
   /** Where a die that has stopped (or will) is seen, in pixels. */
-  const seenAt = (d: Die) => ready!.onScreen(d.roll.at(d.roll.seconds).position, d.spot);
+  const seenAt = (d: Die) => ready!.onScreen(d.roll.at(d.roll.seconds).position, MIDDLE);
 
   /** How close to the viewer the dice are: 0 on the table, 1 held up to show the result. */
   function closeness(t: Throw, now: number): number {
     if (!t.zoom) return 0;
-    const k = Math.max(0, Math.min(1, (now - t.zoom.start) / ZOOM));
+    const k = Math.max(0, Math.min(1, (now - t.zoom.start) / (t.zoom.to ? ZOOM : BACK)));
     return t.zoom.from + (t.zoom.to - t.zoom.from) * (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2); // (starts and ends softly)
   }
 
   /** Where a die is and how it's turned at `at` seconds of its roll, `m` of the way to being held up close. */
   function poseOf(d: Die, at: number, m: number): Pose {
     const { position: p, rotation } = d.roll.at(at);
-    if (!m || !d.close) return { position: p, rotation, spot: d.spot };
+    if (!m || !d.close) return { position: p, rotation, spot: MIDDLE };
     const c = d.close;
     /** Part of the way from a to b. */
     const mix = (a: number, b: number) => a + (b - a) * m;
     return {
       position: [mix(p[0], c.position[0]), mix(p[1], c.position[1]), mix(p[2], c.position[2])],
       rotation: blend(rotation, c.rotation, m),
-      spot: { x: mix(d.spot.x, c.spot.x), y: mix(d.spot.y, c.spot.y) },
+      spot: { x: mix(MIDDLE.x, c.spot.x), y: mix(MIDDLE.y, c.spot.y) },
     };
   }
 
@@ -155,10 +161,10 @@ export function makeTable(el: HTMLElement): Table {
     t.zoom = { from: closeness(t, now), to, start: lessMotion() ? now - ZOOM : now };
   }
 
-  /** Where the next die stops: the free place nearest to the middle, so dice don't lie on each other. `taken`: the places of the other dice. */
+  /** A free place on the screen for a die to lie, as near to the middle as can be. `taken`: the places of the other dice. */
   function pickSpot(taken: Spot[]): Spot {
     const [w, h] = [el.clientWidth || 1, el.clientHeight || 1];
-    const size = ready ? ready.onScreen([0, 0.8, 0], { x: 0, y: 0 }).size : 100;
+    const size = ready ? ready.onScreen([0, 0.8, 0], MIDDLE).size : 100;
     const [sx, sy] = [(size / w) * 2, (size / h) * 2]; // one die, in screen units (-1 to 1)
     const free: { spot: Spot; far: number }[] = [];
     for (let row = -3; row <= 3; row++) for (let col = -6; col <= 6; col++) {
@@ -171,13 +177,33 @@ export function makeTable(el: HTMLElement): Table {
     return free.sort((a, b) => a.far - b.far)[0]?.spot || { x: 0, y: 0 };
   }
 
-  /** Moves dice together so that their middle is the middle of the page. */
-  function centre(dice: Die[]) {
-    if (!ready || !dice.length) return;
-    const at = dice.map(seenAt);
-    const dx = at.reduce((n, p) => n + p.x, 0) / at.length / (el.clientWidth || 1) * 2 - 1;
-    const dy = 1 - at.reduce((n, p) => n + p.y, 0) / at.length / (el.clientHeight || 1) * 2;
-    for (const d of dice) d.spot = { x: d.spot.x - dx, y: d.spot.y - dy };
+  /** The same roll, but ending at this point of the screen. */
+  function endAt(roll: Roll, spot: Spot): Roll {
+    const end = roll.at(roll.seconds).position;
+    const place = ready!.under(spot.x, spot.y, end[1]);
+    /** Moves a place of the roll along. */
+    const moved = (p: Vec3): Vec3 => [p[0] + place[0] - end[0], p[1], p[2] + place[2] - end[2]];
+    return { ...roll, at: (t) => { const p = roll.at(t); return { ...p, position: moved(p.position) }; }, motion: (t) => { const m = roll.motion(t); return { ...m, position: moved(m.position) }; } };
+  }
+
+  /** Whether a die has stopped, and for how many seconds (below zero: it still rolls). */
+  const over = (d: Die, now: number) => d.from + (now - d.start) / 1000 - d.roll.seconds;
+
+  /** Puts dice that lie outside the page (it got smaller, or the phone was turned) back in it. */
+  function bringBack(t: Throw) {
+    if (!ready || hand || t.dice.some((d) => over(d, performance.now()) < 0)) return;
+    const walls = ready.walls();
+    /** Whether a die lies between the edges of the page. */
+    const inside = (d: Die) => { const [x, , z] = d.roll.at(d.roll.seconds).position; return walls.every((w) => x * w.nx + z * w.nz < w.far + 0.1); };
+    /** Where a die is seen, from -1 to 1. */
+    const spotOf = (d: Die): Spot => { const { x, y } = seenAt(d); return { x: (x / el.clientWidth) * 2 - 1, y: 1 - (y / el.clientHeight) * 2 }; };
+    const taken = t.dice.filter(inside).map(spotOf);
+    for (const d of t.dice) {
+      if (inside(d)) continue;
+      const spot = pickSpot(taken);
+      taken.push(spot);
+      d.roll = endAt(d.roll, spot);
+    }
   }
 
   // ---- Drawing
@@ -197,7 +223,7 @@ export function makeTable(el: HTMLElement): Table {
     h.spin = [h.spin[0] + (roll[0] - h.spin[0]) * follow, h.spin[1] + (roll[1] - h.spin[1]) * follow, h.spin[2] + (roll[2] - h.spin[2]) * follow];
     const q = mulQuat([...h.spin, 0], h.rotation);
     h.rotation = unitQuat([h.rotation[0] + q[0] * dt / 2, h.rotation[1] + q[1] * dt / 2, h.rotation[2] + q[2] * dt / 2, h.rotation[3] + q[3] * dt / 2]);
-    return { type: h.type, position: p, rotation: h.rotation, design: h.design, spot: { x: 0, y: 0 }, won: 0, light: 0, solid: 1, close: 0 };
+    return { type: h.type, position: p, rotation: h.rotation, design: h.design, spot: MIDDLE, won: 0, light: 0, solid: 1, close: 0 };
   }
 
   /** Draws all dice as they are at this moment; true while something still moves. */
@@ -207,26 +233,26 @@ export function makeTable(el: HTMLElement): Table {
     const shots: DieShot[] = [];
     const t = thrown;
     if (t) {
-      /** How long ago a die stopped, in seconds (negative: it still rolls). */
-      const over = (d: Die) => d.from + (now - d.start) / 1000 - d.roll.seconds;
-      if (!t.landed && !hand && t.dice.every((d) => over(d) >= 0)) land(t);
+      if (!t.landed && !hand && t.dice.every((d) => over(d, now) >= 0)) land(t);
       // Dice can be grabbed as soon as they lie still, also while others still roll.
-      if (!hand) for (const d of t.dice) if (!d.grip && over(d) >= 0) addGrip(t, d);
+      if (!hand) for (const d of t.dice) if (!d.grip && over(d, now) >= 0) addGrip(t, d);
       const m = closeness(t, now);
-      if (t.zoom && now - t.zoom.start < ZOOM) moving = true;
+      if (t.zoom && now - t.zoom.start < (t.zoom.to ? ZOOM : BACK)) moving = true;
       for (const d of t.dice) {
-        const { position, rotation, spot } = poseOf(d, over(d) + d.roll.seconds, m);
+        const ago = over(d, now);
+        const { position, rotation, spot } = poseOf(d, ago + d.roll.seconds, m);
         // Lying still: its number lights up over a quarter of a second.
-        const light = Math.max(0, Math.min(1, over(d) * 4));
-        if (light < 1) moving = true;
+        const light = d.lit ? 1 : Math.max(0, Math.min(1, ago * 4));
+        if (light < 1 || ago < 0) moving = true;
+        if (ago < 0 && !ready?.inView(position, spot)) continue; // (still behind the viewer)
         // One that doesn't count goes dark and pale while it comes close.
         const gone = d.out ? m : 0;
         shots.push({ type: d.type, position, rotation, design: t.design, spot, won: d.roll.number, light: light * (1 - gone), solid: 1 - 0.65 * gone, close: m });
       }
     }
     if (hand && ready) { shots.push(carry(hand, now)); moving = true; }
-    // (Dice further away first, so a nearer one covers them.)
-    shots.sort((a, b) => a.position[2] - b.position[2]);
+    // (Dice further from the camera first, so a nearer one covers them.)
+    shots.sort((a, b) => dot(a.position, TO_CAMERA) - dot(b.position, TO_CAMERA));
     ready?.draw(shots, !moving); // (the last picture, when all lie still, is the sharpest)
     return moving;
   }
@@ -405,31 +431,33 @@ export function makeTable(el: HTMLElement): Table {
     throwDice().catch((err) => { busy = false; console.warn(err); });
   }
 
-  /** Works every roll out, then plays them back: the picture by the clock, and the sounds planned ahead. */
+  /** Works the whole roll out, then plays it back: the picture by the clock, and the sounds planned ahead. */
   async function throwDice() {
     const [v, loud] = await Promise.all([getView(), sound.unlock()]);
     if (hand) return; // (a die was grabbed in that short moment: letting go of it is the roll)
     v?.resize();
     clear();
     const calm = !v || lessMotion();
+    const types = thrownSet(myDice(), myAdvantage());
+    const speed = el.clientHeight > el.clientWidth ? 20 : 16;
+    // Several dice are thrown together and hit each other. (Without WebGL there are no edges to keep them in.)
+    const rolls = types.length > 1 ? rollDice(types, speed, v?.walls() || []) : [rollDie(types[0]!, speed)];
+    // They are thrown from behind the viewer: start just before the first one comes into the picture.
+    let from = 0;
+    while (v && !calm && from < 2 && !rolls.some((r) => v.inView(r.at(from).position, MIDDLE))) from += 1 / 60;
+    from = Math.max(0, from - 0.05);
     const start = performance.now();
-    const spots: Spot[] = [];
-    const dice = thrownSet(myDice(), myAdvantage()).map((type, i): Die => {
-      const roll = rollDie(type, el.clientHeight > el.clientWidth ? 20 : 16);
-      const spot = pickSpot(spots);
-      spots.push(spot);
-      // Without motion (or WebGL) it starts at the end: the die lying there.
-      return { type, roll, from: calm ? roll.seconds : 0, start: start + (calm ? 0 : i * 45), spot, grip: null }; // (a handful doesn't leave the hand all at once)
-    });
-    centre(dice);
-    // It is thrown from behind the viewer: start just before it comes into the picture.
-    if (v && !calm) for (const d of dice) {
-      while (d.from < d.roll.seconds && !v.inView(d.roll.at(d.from).position, d.spot)) d.from += 1 / 60;
-      d.from = Math.max(0, d.from - 0.05);
-    }
+    // (Without motion they start at the end: the dice lying there.)
+    const dice = rolls.map((roll, i): Die => ({ type: types[i]!, roll, from: calm ? roll.seconds : from, start, grip: null }));
     thrown = { dice, design: myDesign(), landed: false, card: null };
-    if (loud && !calm) for (const d of dice) sound.play(d.roll.impacts, d.from - (d.start - start) / 1000, 1 / Math.sqrt(dice.length));
+    if (loud && !calm) playSounds(rolls, from);
     animate();
+  }
+
+  /** Plans the sounds of these rolls, which are `from` seconds under way, instead of any that were still planned. */
+  function playSounds(rolls: Roll[], from: number) {
+    hush();
+    hush = sound.play(rolls.flatMap((r) => r.impacts), from, 1 / Math.sqrt(rolls.length));
   }
 
   /** The start: the dice already lie in the middle, highest number up. Without WebGL there is only the card to roll from. */
@@ -438,14 +466,17 @@ export function makeTable(el: HTMLElement): Table {
     if (busy || thrown) return;
     if (!v) { choose(); return; }
     v.resize();
+    const types = thrownSet(myDice(), myAdvantage());
     const spots: Spot[] = [];
-    const dice = thrownSet(myDice(), myAdvantage()).map((type): Die => {
-      const spot = pickSpot(spots);
-      spots.push(spot);
-      const roll = rollDie(type, 16, Math.random, type === 'd100' ? 9 : Number(type.slice(1)));
-      return { type, roll, from: roll.seconds, start: performance.now(), spot, grip: null };
+    for (const _ of types) spots.push(pickSpot(spots));
+    // Moved together so that their middle is the middle of the page.
+    /** The average of some numbers. */
+    const average = (list: number[]) => list.reduce((n, x) => n + x, 0) / list.length;
+    const [mx, my] = [average(spots.map((p) => p.x)), average(spots.map((p) => p.y))];
+    const dice = types.map((type, i): Die => {
+      const roll = endAt(rollDie(type, 16, Math.random, type === 'd100' ? 9 : Number(type.slice(1))), { x: spots[i]!.x - mx, y: spots[i]!.y - my });
+      return { type, roll, from: roll.seconds, start: performance.now(), grip: null };
     });
-    centre(dice);
     thrown = { dice, design: myDesign(), landed: true, card: null };
     showHint();
     animate();
@@ -535,7 +566,10 @@ export function makeTable(el: HTMLElement): Table {
     return { type: d.type, design: t.design, position: m ? ready!.heldUp(seen.size, x, y) : ready!.under(x, y, position[1]), rotation, spin: [0, 0, 0] };
   }
 
-  /** The hand opens: the die drops, or flies the way the hand was moving. It's always a new, fair roll. */
+  /**
+   * The hand opens: the die drops, or flies the way the hand was moving. It's always a new, fair roll.
+   * Dice in its way are pushed aside or, when they still roll, hit: from this moment on, all of them get a new recording.
+   */
   function letGo(h: Hand) {
     hand = null;
     el.classList.remove('dice-holding');
@@ -551,21 +585,26 @@ export function makeTable(el: HTMLElement): Table {
       const seconds = Math.max(0.016, (start - a.t) / 1000);
       velocity = [(to[0] - from[0]) / seconds, 0, (to[2] - from[2]) / seconds];
     }
-    /** Whether a die that stops here lies clear of the others. */
-    const free = (place: Vec3) => {
-      const me = v.onScreen(place, { x: 0, y: 0 });
-      return t.dice.every((x) => { const other = seenAt(x); return Math.hypot(me.x - other.x, me.y - other.y) > me.size * 0.95; });
-    };
-    const roll = rollFromHand(h.type, { position: h.position, velocity, rotation: h.rotation }, v.walls(), Math.random, free);
+    const others = t.dice.map((d) => {
+      const at = d.from + (start - d.start) / 1000;
+      return { type: d.type, motion: d.roll.motion(at), lying: at >= d.roll.seconds, flying: at < d.roll.touches };
+    });
+    const [roll, ...rest] = rollFromHand(h.type, { position: h.position, velocity, rotation: h.rotation }, v.walls(), Math.random, others);
     const calm = lessMotion();
-    t.dice.push({ type: h.type, roll, from: calm ? roll.seconds : 0, start, spot: { x: 0, y: 0 }, grip: null });
-    if (!calm) void sound.unlock().then((loud) => { if (loud) sound.play(roll.impacts, (performance.now() - start) / 1000, 1); });
+    t.dice.forEach((d, i) => {
+      if (!rest[i]!.moved) return; // (nothing hits this one: it just lies there)
+      Object.assign(d, { roll: rest[i]!, from: calm ? rest[i]!.seconds : 0, start, lit: others[i]!.lying });
+    });
+    t.dice.push({ type: h.type, roll: roll!, from: calm ? roll!.seconds : 0, start, grip: null });
+    hush();
+    if (!calm) void sound.unlock().then((loud) => { if (loud && thrown === t && !hand) playSounds([roll!, ...rest.filter((r) => r.moved)], (performance.now() - start) / 1000); });
     animate();
   }
 
   /** Finds the dice lying there their place again, and draws them. */
   function refit() {
     if (thrown) {
+      bringBack(thrown);
       if (thrown.zoom?.to) holdUp(thrown);
       for (const d of thrown.dice) fitGrip(thrown, d);
       fitHint();

@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEIGHBOURS, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Quat, type Vec3 } from '../src/physics.ts';
+import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
 import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
@@ -69,14 +69,66 @@ test('a roll that is decided beforehand ends with that number on top', () => {
   }
 });
 
-test('dice thrown by hand start where they were held, stay between the walls and off other dice, and are fair even when just put down', () => {
+/** The edges of a table like a phone's screen. */
+const PHONE = [{ nx: 1, nz: 0, far: 4.2 }, { nx: -1, nz: 0, far: 4.2 }, { nx: 0, nz: 1, far: 6 }, { nx: 0, nz: -1, far: 7 }];
+/** Checks where a die ended: flat on the table (so not on another die) with the number it says on top, and in view. */
+function endsWell(type: DieType, r: Roll) {
+  const { position, rotation } = r.at(r.seconds);
+  assert.equal(topSide(shapeOf(type), rotation).number, r.number, `${type}: the number on top is the one it says`);
+  assert.ok(Math.abs(position[1] - shapeOf(type).rest) < 1e-6, `${type} lies on the table`);
+  assert.ok(PHONE.every((w) => position[0] * w.nx + position[2] * w.nz < w.far + 0.05), `${type} stays in view`);
+}
+
+test('dice rolled together hit each other, stop flat on the table next to each other, and are fair', () => {
+  const random = seeded(11);
+  for (const [type, many] of ALL) {
+    const counts = new Array<number>(many + 1).fill(0);
+    let hits = 0;
+    for (let i = 0; i < many * 10; i++) {
+      const rolls = rollDice([type, type, type, type], 20, PHONE, random);
+      for (const r of rolls) {
+        counts[r.number]!++;
+        hits += r.impacts.filter((h) => h.dice).length;
+        endsWell(type, r);
+      }
+      const ends = rolls.map((r) => r.at(r.seconds).position);
+      // (Closer than twice a die's height they would be in each other.)
+      for (const [k, a] of ends.entries()) for (const b of ends.slice(k + 1)) assert.ok(Math.hypot(a[0] - b[0], a[2] - b[2]) > shapeOf(type).rest * 2 - 0.05, `${type}: not in each other`);
+    }
+    assert.ok(hits > many * 10, `${type}: they hit each other more than once a roll`);
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('a die thrown at others pushes a lying one aside without changing its number, and every die still counts right', () => {
+  const random = seeded(12);
+  let pushed = 0;
+  for (const [type] of ALL) for (let i = 0; i < 25; i++) {
+    const [lies, rolls] = [rollDie(type, 16, random), rollDice(['d6', 'd20'], 20, PHONE, random)];
+    const when = 0.4 + random() * 0.8;
+    const others: Other[] = [
+      { type, motion: lies.motion(lies.seconds), lying: true, flying: false },
+      ...rolls.map((r, k): Other => ({ type: k ? 'd20' : 'd6', motion: r.motion(when), lying: false, flying: when < r.touches })),
+    ];
+    // Half of them are thrown at the lying die, the others dropped right on it.
+    const hand = i % 2 ? { position: [0, 1.7, 5] as Vec3, velocity: [0, 0, -22] as Vec3 } : { position: [0.1, 1.7, 0] as Vec3, velocity: [0, 0, 0] as Vec3 };
+    const after = rollFromHand('d8', { ...hand, rotation: [0, 0, 0, 1] }, PHONE, random, others);
+    (['d8', type, 'd6', 'd20'] as DieType[]).forEach((t, k) => endsWell(t, after[k]!));
+    assert.equal(after[1]!.number, lies.number, 'the lying die keeps its number');
+    if (after[1]!.moved) pushed++;
+    others.forEach((o, k) => assert.ok(Math.hypot(...after[k + 1]!.at(0).position.map((x, n) => x - o.motion.position[n]!)) < 1e-9, 'they go on from where they were'));
+  }
+  assert.ok(pushed > 100, `${pushed} of 175 were pushed`);
+});
+
+test('dice thrown by hand start where they were held, stay between the walls and are fair even when just put down', () => {
   const random = seeded(3);
   const walls = [{ nx: 1, nz: 0, far: 6 }, { nx: -1, nz: 0, far: 6 }, { nx: 0, nz: 1, far: 4 }, { nx: 0, nz: -1, far: 5 }];
   const held: { position: Vec3; rotation: Quat } = { position: [1, 1.7, -1], rotation: [0, 0, 0, 1] }; // (always held the same way up)
   for (const [type, many] of ALL) for (const velocity of [[0, 0, 0], [60, 0, -40]] as Vec3[]) {
     const counts = new Array<number>(many + 1).fill(0);
     for (let i = 0; i < many * 25; i++) {
-      const r = rollFromHand(type, { ...held, velocity }, walls, random);
+      const r = rollFromHand(type, { ...held, velocity }, walls, random)[0]!;
       counts[r.number]!++;
       const [start, end] = [r.at(0), r.at(r.seconds)];
       assert.deepEqual(start.position, held.position);
@@ -86,12 +138,6 @@ test('dice thrown by hand start where they were held, stay between the walls and
       if (!velocity[0]) assert.ok(Math.hypot(end.position[0]! - 1, end.position[2]! + 1) < 4, 'a dropped die stays close');
     }
     assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
-  }
-  // Another die lies where this one was let go: it stops elsewhere.
-  for (let i = 0; i < 20; i++) {
-    /** Whether a place is clear of that die. */
-    const free = (p: number[]) => Math.hypot(p[0]! - 1, p[2]! + 1) > 1.5;
-    assert.ok(free(rollFromHand('d6', { ...held, velocity: [8, 0, 0] }, walls, random, free).at(9).position));
   }
 });
 
