@@ -10,6 +10,8 @@ You're welcome to copy this page, change it, and suggest your change. You can't 
 4. Run `npm test`. GitHub runs the same tests on your pull request.
 5. Open a pull request that says what changes for somebody who rolls the dice. For something you can see, add a picture.
 
+Your change will be under the same [MIT License](LICENSE) as the rest.
+
 For a big change, open an [issue](https://github.com/Robincredible/polydice-goblin/issues) first, so you don't do work that doesn't fit. Issues are also the place for mistakes you find and ideas. For a security problem, see [SECURITY.md](SECURITY.md).
 
 ## What a change should keep to

@@ -82,6 +82,10 @@ To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (
 
 To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts` (with `edge`, the average colour along its top), then run `scripts/make-sceneries.mjs`.
 
+## License
+
+The code and the pictures are under the [MIT License](LICENSE): use, change and share them as you like, as long as you keep the copyright notice. The fonts have their own license.
+
 ## Fonts
 
 Lexend (the numbers on the dice) and Playfair Display (the result) are under the SIL Open Font License. The license texts are in `site/fonts`. The names on the map picture are written in IM Fell English SC, under the same license; that font is only needed to make the picture.
