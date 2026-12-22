@@ -36,15 +36,6 @@ Then open http://localhost:4321. After changing something in `src`, stop it with
 
 `npm test` checks the types, the dice's fairness, and that every function has a comment.
 
-## Put it online with GitHub Pages
-
-The workflow in `.github/workflows/site.yml` does the publishing. It waits until these two things are done:
-
-1. **Make the repository public** (Settings > General > Danger Zone > Change visibility). Free GitHub accounts only get Pages for public repositories. This makes all the code and its history visible to everyone.
-2. **Turn on Pages** (Settings > Pages > Source: GitHub Actions).
-
-Then start it once by hand (Actions > Site > Run workflow). After that, every change on `main` goes online by itself, at `https://<your GitHub name>.github.io/<repository name>/`.
-
 ## How the code works
 
 A roll goes through the files in this order:
