@@ -227,7 +227,7 @@ export function makeTable(el: HTMLElement): Table {
     if (hand && ready) { shots.push(carry(hand, now)); moving = true; }
     // (Dice further away first, so a nearer one covers them.)
     shots.sort((a, b) => a.position[2] - b.position[2]);
-    ready?.draw(shots);
+    ready?.draw(shots, !moving); // (the last picture, when all lie still, is the sharpest)
     return moving;
   }
 
