@@ -1,4 +1,4 @@
-// Which dice are rolled: the seven of a tabletop set, how many of each, what they are called
+// Which dice are rolled: the seven of a tabletop set, how many of each, what they are called, how each one looks
 // and what a whole roll adds up to, with a bonus and with advantage. No drawing and no browser code besides the saved choice, so the
 // tests can run it too.
 import type { DieType } from './physics.js';
@@ -90,6 +90,17 @@ export function setText(set: DieType[]): string {
 export function readSet(saved: string | null): DieType[] {
   const set = (saved || '').split(',').filter((t): t is DieType => DICE_TYPES.some((d) => d.type === t)).slice(0, MOST_DICE);
   return set.length ? set : ['d20'];
+}
+
+/**
+ * Reads the saved looks ("confetti,tide"), one for each of these dice in the same order. `known` are the looks there are.
+ * A die without a (known) look gets the one of an earlier die of its kind, or else the usual look.
+ */
+export function readLooks(saved: string | null, dice: DieType[], known: string[], usual: string): string[] {
+  const names = (saved || '').split(',');
+  const looks: string[] = [];
+  dice.forEach((type, i) => looks.push(known.includes(names[i]!) ? names[i]! : looks[dice.indexOf(type)] || usual));
+  return looks;
 }
 
 /**

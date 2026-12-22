@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
@@ -197,6 +197,15 @@ test('a saved bonus and saved rolls are read back, and nonsense is left out', ()
   let past = [roll];
   for (let i = 0; i < 30; i++) past = withRoll(past, { ...roll, total: i });
   assert.ok(past.length === MOST_PAST && past[0]!.total === 29, 'the newest first, the oldest gone');
+});
+
+test('every die keeps its own look, and one without a look takes that of its kind or the usual one', () => {
+  /** The looks that are read for these dice, when Tide, Ember and Oasis exist and Ember is the usual one. */
+  const looks = (saved: string | null, ...dice: DieType[]) => readLooks(saved, dice, ['tide', 'ember', 'oasis'], 'ember');
+  assert.deepEqual(looks('tide,oasis,tide', 'd20', 'd6', 'd6'), ['tide', 'oasis', 'tide']);
+  assert.deepEqual(looks(null, 'd20', 'd6'), ['ember', 'ember'], 'nothing saved yet');
+  assert.deepEqual(looks('tide,oasis', 'd20', 'd6', 'd20'), ['tide', 'oasis', 'tide'], 'the second D20 of advantage');
+  assert.deepEqual(looks('<b>,oasis,tide', 'd8', 'd6'), ['ember', 'oasis'], 'an unknown look, and one too many');
 });
 
 test('a shake is a few hard swings back and forth, not a bump or a walk', () => {

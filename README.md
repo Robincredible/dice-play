@@ -5,7 +5,7 @@
 A web page with 3D dice to roll, grab and throw. There is no server and no framework: it is plain TypeScript, compiled to a handful of files that any website host can serve.
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
-- **18 looks**, from Confetti to Mystic, drawn by the graphics chip.
+- **18 looks**, from Confetti to Mystic, drawn by the graphics chip. Every die can have its own.
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
@@ -20,13 +20,14 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Push other dice aside | Throw a die at them. The ones that lie still keep their number |
 | Drop one die | Drag it, hold still, and let go |
 | Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first |
+| Give one die its own look | With two or more dice, press its little picture beside "All" on the card, then a look. "All" gives every die the same look again |
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
-Your dice, look, scenery, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
+Your dice, their looks, scenery, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
 
 ## Run it on your computer
 
@@ -53,7 +54,7 @@ A roll goes through the files in this order:
 
 | File | What it's for |
 | --- | --- |
-| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), and reading what was saved |
+| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), which look each die has, and reading what was saved |
 | `src/history.ts` | The list of recent rolls |
 | `src/scenery.ts` | The choice of background |
 | `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |
