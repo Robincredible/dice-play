@@ -23,8 +23,11 @@ const SCENERY_KEY = 'polydice-goblin.scenery';
 /** Reads a saved scenery; the default when there is none or it doesn't exist (any more). */
 export const readScenery = (saved: string | null): SceneryId => SCENERIES.find((s) => s.id === saved)?.id ?? 'default';
 
-/** The file with a scenery's picture: `wide` for computers, `tall` for phones, `small` for its button. */
-export const sceneryPicture = (id: SceneryId, kind: 'wide' | 'tall' | 'small') => `scenery/${id}-${kind}.webp`;
+/** The screens that get the 4K picture: at least about 3600 pixels wide, whether the page counts them one by one or two or more at a time (display scaling). Phones and laptops never do, because it's a bigger download. */
+const HUGE = '(min-width: 3600px), (min-width: 2400px) and (min-resolution: 1.5dppx), (min-width: 1800px) and (min-resolution: 2dppx), (min-width: 1200px) and (min-resolution: 3dppx)';
+
+/** The file with a scenery's picture: `wide` for computers, `huge` for 4K screens, `tall` for phones, `small` for its button. */
+export const sceneryPicture = (id: SceneryId, kind: 'wide' | 'huge' | 'tall' | 'small') => `scenery/${id}-${kind}.webp`;
 
 /** Puts the button and its choices in `el`, which fills the page, and the chosen scenery in `room`, the background behind it. */
 export function makeScenery(el: HTMLElement, room: HTMLElement) {
@@ -57,7 +60,8 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
   /**
    * Shows a scenery. The new picture is loaded completely first and then fades in over the old one, so the
    * page is never empty in between. When it can't load (no connection), everything stays as it was.
-   * `<picture>` lets the browser take the tall file on an upright screen, also when a phone is turned later.
+   * `<picture>` lets the browser take the first file that fits: the tall one on an upright screen (also when a phone is
+   * turned later), the huge one on a 4K screen, and else the wide one.
    */
   async function show(id: SceneryId) {
     const before = chosen;
@@ -70,7 +74,7 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
       return;
     }
     const picture = document.createElement('picture');
-    picture.innerHTML = `<source media="(orientation: portrait)" srcset="${sceneryPicture(id, 'tall')}"><img src="${sceneryPicture(id, 'wide')}" alt="">`;
+    picture.innerHTML = `<source media="(orientation: portrait)" srcset="${sceneryPicture(id, 'tall')}"><source media="${HUGE}" srcset="${sceneryPicture(id, 'huge')}"><img src="${sceneryPicture(id, 'wide')}" alt="">`;
     try { await picture.querySelector('img')!.decode(); } catch {
       if (chosen !== id) return;
       chosen = before;

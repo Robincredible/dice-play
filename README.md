@@ -8,6 +8,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **22 looks**, from Confetti to Stardust, drawn by the graphics chip. Every die can have its own.
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
+- **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
 - **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
@@ -49,7 +50,7 @@ A roll goes through the files in this order:
 1. `src/main.ts` starts the page and hears the key press.
 2. `src/table.ts` is the middle of it all. It asks for a roll of the chosen dice, plays it back, shows the result card, and handles grabbing.
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
-4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever, and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
+4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
 5. `src/sound.ts` makes a click for every hit. There are no sound files.
 
 | File | What it's for |
@@ -57,6 +58,7 @@ A roll goes through the files in this order:
 | `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), which look each die has, and reading what was saved |
 | `src/history.ts` | The list of recent rolls |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
+| `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
 | `src/scenery.ts` | The choice of background |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
 | `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |

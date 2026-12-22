@@ -4,7 +4,7 @@
 // It looks back after each roll: how many pictures came late? If too many did, the next roll with that many dice (or
 // more) is drawn lighter. Fewer dice are less work, so they can stay as they were.
 
-/** How light the moving dice are drawn: 0 is the finest, and this is the lightest. (See MOVING in draw.ts for what each one means.) */
+/** How light the moving dice are drawn: 0 is the finest, and this is the lightest. (See STEPS in draw.ts and MOVING in pixels.ts for what each one means.) */
 export const LIGHTEST = 2;
 /** Fewer pictures than this say too little about how smooth a roll was. */
 const ENOUGH = 40;

@@ -7,6 +7,7 @@ import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
+import { density, growth } from '../src/pixels.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -246,10 +247,27 @@ test('graphics get lighter after a slow roll, but not for a hiccup or on a scree
   assert.deepEqual(readLevels('1000:0,0,0,0,1,2', 6, 1000 + 8 * day), run(6, 0), 'the finest gets another chance after a week');
 });
 
+test('things grow on a big screen, and only there', () => {
+  for (const [w, h] of [[414, 896], [896, 414], [1440, 900], [1920, 1080], [2400, 1000]] as const) assert.equal(growth(w, h), 1, `${w} by ${h}`);
+  assert.equal(growth(3840, 2160), 2);
+  assert.equal(growth(2160, 3840), 2, 'also when it stands upright');
+});
+
+test('a 4K screen gets all its pixels, however it counts them, and dice that lie still keep them after slow rolls', () => {
+  for (const [w, h, screen] of [[3840, 2160, 1], [2560, 1440, 1.5], [1920, 1080, 2], [1280, 720, 3]] as const) {
+    /** How many pixels wide the picture is. */
+    const wide = (still: boolean, level: number) => Math.round(w * density(w, h, screen, still, level));
+    for (let level = 0; level <= LIGHTEST; level++) assert.equal(wide(true, level), 3840, `lying still, ${screen} pixels per page pixel, level ${level}`);
+    if (screen < 3) assert.deepEqual([0, 1, 2].map((level) => wide(false, level)), [3840, 2880, 1920], 'moving dice get lighter');
+  }
+  // A phone: as before.
+  assert.deepEqual([density(414, 896, 3, true, 2), density(414, 896, 3, false, 0), density(414, 896, 3, false, 2)], [3, 2, 1]);
+});
+
 test('a saved scenery that does not exist becomes the default, and every scenery has its pictures', () => {
   assert.deepEqual([readScenery('town'), readScenery('moon'), readScenery(null)], ['town', 'default', 'default']);
   for (const { id } of SCENERIES) {
-    for (const kind of id === 'default' ? (['small'] as const) : (['small', 'wide', 'tall'] as const)) {
+    for (const kind of id === 'default' ? (['small'] as const) : (['small', 'wide', 'huge', 'tall'] as const)) {
       assert.ok(existsSync(new URL(`../site/${sceneryPicture(id, kind)}`, import.meta.url)), `${id}, ${kind}`);
     }
   }

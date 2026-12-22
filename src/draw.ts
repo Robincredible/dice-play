@@ -4,6 +4,7 @@
 // following the light into the die. DESIGNS lists the looks to pick from.
 import { cross, dot, rotate, shapeOf, type DieType, type Quat, type Shape, type Vec3, type Wall } from './physics.js';
 import { sideText } from './diceset.js';
+import { density, growth } from './pixels.js';
 
 /**
  * The recipe of a resin made of three colours (0: swirled, 6 and 7: a clear one with clouds of the others, 8: a pale
@@ -109,7 +110,7 @@ export interface DieView {
   resize(): void;
   /** Gets everything ready to draw this die: its shape and the picture with its numbers. That takes a moment the first time, so do it before the die starts to move. True when there was something to do. */
   prepare(type: DieType, design: DieDesign): boolean;
-  /** Draws all these dice (none = an empty canvas). `still`: nothing moves any more, so this one picture may take longer and is made as sharp as the screen can show. `level`: how light to draw moving dice (see MOVING). */
+  /** Draws all these dice (none = an empty canvas). `still`: nothing moves any more, so this one picture may take longer and is made as sharp as the screen can show. `level`: how light to draw moving dice (see STEPS). */
   draw(dice: DieShot[], still?: boolean, level?: number): void;
   /** Whether any of a die would be in the picture at a place of its path. */
   inView(position: Vec3, spot: Spot): boolean;
@@ -129,15 +130,12 @@ const TILT = (60 * Math.PI) / 180; // it looks down on the table by 60 degrees, 
 export const TO_CAMERA: Vec3 = [0, Math.sin(TILT), Math.cos(TILT)];
 export const PICTURE_UP: Vec3 = [0, Math.cos(TILT), -Math.sin(TILT)];
 const CELL = 816; // the numbers' picture: 20 squares of 816 pixels, 5 across and 4 down (as big as fits in 4096 pixels, the most that some phones can take)
-// How moving dice are drawn, from the finest to the lightest (smooth.ts picks one): how many steps the light takes through
-// the resin, and how many pixels the picture gets per page pixel, at most. Few steps are enough while dice move.
-const MOVING = [{ steps: 26, dense: 2 }, { steps: 20, dense: 1.5 }, { steps: 16, dense: 1 }] as const;
+// How many steps the light takes through the resin of moving dice, from the finest graphics to the lightest (smooth.ts picks
+// one, and pixels.ts has the number of pixels that goes with it). Few steps are enough while dice move.
+const STEPS = [26, 20, 16] as const;
 // The same for dice that lie still, on every device. The steps have to be smaller than the thinnest flake, or its edge
-// turns into loose dots. New phones have 3 pixels per page pixel, but they are only all used when the whole picture stays
-// under this many pixels, so it's for phones and not for a big, zoomed-in window.
+// turns into loose dots.
 const STEPS_STILL = 96;
-const DENSE_STILL = 3;
-const MOST_PIXELS = 6e6;
 // The light comes from the left and a bit from behind: how far a shadow moves to the right and to the viewer for each step up.
 const SLANT = [0.55, 0.2] as const;
 const MOST_EDGES = 20; // (more than the outline of any die has)
@@ -173,7 +171,7 @@ in vec3 vPos; in float vEdge; in vec2 vUv; flat in vec3 vNormal; flat in float v
 uniform mat3 uTurn; uniform vec3 uPos; uniform sampler2D uNumbers; uniform vec2 uWon; // (the number that came up, how lit it is)
 uniform int uResin; uniform vec3 uBlend[3]; uniform vec4 uThick, uFlow, uGlitter; // (see Blend: thickness and gaps; scale, curl, layers, seed; colour and amount)
 uniform vec4 uInk; uniform vec3 uAccent; uniform float uSolid; // (uInk.w: 1 = metal)
-uniform int uSteps; // (see MOVING)
+uniform int uSteps; // (see STEPS)
 uniform vec4 uTip; // (a D4: the point that is up counts, not a face)
 uniform vec3 uFaces[20]; uniform vec3 uUps[20]; // every face: the way it faces, and the number's top
 uniform vec3 uShape; // how many faces, how far they are from the middle, and how big a face is in the numbers' picture
@@ -711,22 +709,20 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   };
 
   /** Gives the canvas as many pixels as the picture needs. (Another size empties it, so this is only done right before drawing.) */
-  const fitCanvas = (still: boolean, moving: number) => {
+  const fitCanvas = (still: boolean, level: number) => {
     const [w, h] = [table.clientWidth || 1, table.clientHeight || 1];
-    const screen = window.devicePixelRatio || 1;
-    const sharpest = Math.min(DENSE_STILL, screen);
-    const dense = still && w * h * sharpest ** 2 <= MOST_PIXELS ? sharpest : Math.min(moving, screen);
+    const dense = density(w, h, window.devicePixelRatio || 1, still, level);
     const [cw, ch] = [Math.round(w * dense), Math.round(h * dense)];
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   };
 
   return {
-    /** A die is about a fifth of the table's shorter side. */
+    /** A die is about a fifth of the table's shorter side, within limits. (The upper one grows with a big screen.) */
     resize() {
       const w = table.clientWidth || 1;
       const h = table.clientHeight || 1;
       wide = w / h;
-      far = h / Math.max(88, Math.min(220, Math.min(w, h) * 0.21)) / LENS;
+      far = h / Math.max(88, Math.min(220 * growth(w, h), Math.min(w, h) * 0.21)) / LENS;
     },
     /** Makes what isn't there yet. (Drawing would do the same, but then it's late for the picture.) */
     prepare(type, design) {
@@ -738,8 +734,7 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
     /** One picture: every die's shadow on the table first, then the dice over them. */
     draw(dice, still = false, level = 0) {
       if (gl.isContextLost()) return; // (the roll itself just goes on)
-      const { steps, dense } = MOVING[level]!;
-      fitCanvas(still, dense);
+      fitCanvas(still, level);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -784,7 +779,7 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
           gl.uniform3f(at('uShape'), shape.faces.length, shape.rest, kind.scale);
           const tip = d.type === 'd4' ? shape.sides.find((f) => f.number === d.won) : null;
           gl.uniform4f(at('uTip'), ...(tip?.normal || [0, 0, 0]), tip ? 1 : 0);
-          gl.uniform1i(at('uSteps'), still ? STEPS_STILL : steps);
+          gl.uniform1i(at('uSteps'), still ? STEPS_STILL : STEPS[level]!);
           gl.uniform1i(at('uResin'), d.design.resin);
           const b = d.design.blend;
           if (b) {

@@ -6,6 +6,10 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  /* One pixel, but more on a page that is bigger than a usual computer screen (1920 by 1080), such as a 4K one lying on a
+     table: 2px when it's twice as wide and high. Everything people read or press is measured in it, so it grows along. The
+     dice do the same sum in src/pixels.ts. */
+  --px: max(1px, min(100vmin / 1080, 100vmax / 1920));
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -20,7 +24,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 /* ---- The background: things from a game table, dimmed, with firelight from below that breathes slowly. */
 .room, .room::before, .room::after { position: fixed; inset: 0; pointer-events: none; }
 .room::before, .room::after { content: ''; }
-.room::before { opacity: .15; background: url("pattern.svg") 50% 0 / 820px; }
+.room::before { opacity: .15; background: url("pattern.svg") 50% 0 / calc(820 * var(--px)); }
 .room::after { background:
     radial-gradient(ellipse 75% 60% at 60% 112%, rgba(255, 98, 28, .55), rgba(206, 28, 48, .28) 45%, transparent 75%),
     radial-gradient(ellipse 60% 50% at 80% -8%, rgba(92, 52, 170, .3), transparent 70%);
@@ -47,94 +51,94 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
 /* "Tap to roll", under the dice that lie ready when the page opens (src/table.ts sets its height on the page). */
 .dice-hint {
-  position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); padding: 10px 18px; border: 0; background: none; cursor: pointer; white-space: nowrap;
-  font-size: 17px; font-weight: 600; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 8px #000; animation: hint .6s .3s both;
+  position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); padding: calc(10 * var(--px)) calc(18 * var(--px)); border: 0; background: none; cursor: pointer; white-space: nowrap;
+  font-size: calc(17 * var(--px)); font-weight: 600; color: rgba(255, 255, 255, .85); text-shadow: 0 1px calc(8 * var(--px)) #000; animation: hint .6s .3s both;
 }
-@media (min-width: 901px) { .dice-hint { font-size: 24px; color: #fff; } }
+@media (min-width: 901px) { .dice-hint { font-size: calc(24 * var(--px)); color: #fff; } }
 @keyframes hint { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dice-hint { animation: none; } }
 
 /* ---- The card with the result and everything to choose from, at the bottom. */
-.dice-cards { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(24px + var(--safe-bottom)); padding: 0 12px; display: flex; justify-content: center; pointer-events: none; }
+.dice-cards { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(24 * var(--px) + var(--safe-bottom)); padding: 0 calc(12 * var(--px)); display: flex; justify-content: center; pointer-events: none; }
 .dice-card {
-  padding: 8px 20px 8px 22px; border-radius: 14px; white-space: nowrap; opacity: 0; transform: translateY(-10px); transition: opacity .3s, transform .3s;
-  background: rgba(12, 14, 26, .82); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 8px 30px rgba(0, 0, 0, .5);
+  padding: calc(8 * var(--px)) calc(20 * var(--px)) calc(8 * var(--px)) calc(22 * var(--px)); border-radius: calc(14 * var(--px)); white-space: nowrap; opacity: 0; transform: translateY(calc(-10 * var(--px))); transition: opacity .3s, transform .3s;
+  background: rgba(12, 14, 26, .82); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 calc(8 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, .5);
 }
 .dice-card.on { opacity: 1; transform: none; }
-.dice-said { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.dice-said b { font: 900 44px/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; color: var(--ink, #ffd27a); }
-.dice-said span { font-size: 17px; font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
-.dice-card.crit { border-color: #ffc861; box-shadow: 0 0 34px rgba(255, 190, 80, .5); }
+.dice-said { display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--px)); }
+.dice-said b { font: 900 calc(44 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; color: var(--ink, #ffd27a); }
+.dice-said span { font-size: calc(17 * var(--px)); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+.dice-card.crit { border-color: #ffc861; box-shadow: 0 0 calc(34 * var(--px)) rgba(255, 190, 80, .5); }
 .dice-card.fumble b { color: #ff6b6b; }
-.dice-each { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; max-width: 260px; margin: 0 auto 2px; font-size: 13px; }
+.dice-each { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 calc(12 * var(--px)); max-width: calc(260 * var(--px)); margin: 0 auto calc(2 * var(--px)); font-size: calc(13 * var(--px)); }
 .dice-each span { opacity: .85; }
 .dice-each b { color: var(--ink); }
 .dice-each s { opacity: .6; }
 .dice-card.on .dice-choose { pointer-events: auto; }
 .dice-choose button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
-.dice-set { display: flex; justify-content: center; margin-top: 4px; }
+.dice-set { display: flex; justify-content: center; margin-top: calc(4 * var(--px)); }
 .dice-set > div { position: relative; }
-.dice-set button[data-add] { display: grid; justify-items: center; width: 38px; font-size: 11px; font-weight: 600; opacity: .6; transition: opacity .15s; }
-.dice-set button[data-add] img { width: 32px; height: 32px; transition: transform .15s; }
+.dice-set button[data-add] { display: grid; justify-items: center; width: calc(38 * var(--px)); font-size: calc(11 * var(--px)); font-weight: 600; opacity: .6; transition: opacity .15s; }
+.dice-set button[data-add] img { width: calc(32 * var(--px)); height: calc(32 * var(--px)); transition: transform .15s; }
 .dice-set button.on, .dice-set button[data-add]:not(:disabled):hover { opacity: 1; }
 .dice-set button[data-add]:not(:disabled):hover img { transform: scale(1.12); }
 .dice-set button:disabled { cursor: default; }
 /* How many of a die, which is also the button for one less: it shows a minus when you point at it. */
-.dice-less { position: absolute; top: -7px; right: -3px; min-width: 20px; height: 20px; display: grid; place-items: center; }
+.dice-less { position: absolute; top: calc(-7 * var(--px)); right: calc(-3 * var(--px)); min-width: calc(20 * var(--px)); height: calc(20 * var(--px)); display: grid; place-items: center; }
 .dice-less[hidden] { display: none; }
-.dice-less b { min-width: 16px; height: 16px; border-radius: 8px; background: #e50914; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+.dice-less b { min-width: calc(16 * var(--px)); height: calc(16 * var(--px)); border-radius: calc(8 * var(--px)); background: #e50914; color: #fff; font-size: calc(11 * var(--px)); line-height: calc(16 * var(--px)); text-align: center; }
 .dice-less:not(:disabled):hover b { font-size: 0; }
-.dice-less:not(:disabled):hover b::before { content: "\2212"; font-size: 13px; }
+.dice-less:not(:disabled):hover b::before { content: "\2212"; font-size: calc(13 * var(--px)); }
 /* What is done with the roll: a bonus, advantage, and (on a phone) shaking. */
-.dice-extra { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; font-weight: 600; }
-.dice-extra > div { display: flex; align-items: center; border-radius: 14px; background: rgba(255, 255, 255, .09); }
-.dice-extra span b { display: inline-block; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
-.dice-extra button { height: 28px; touch-action: manipulation; }
-.dice-extra > div button { width: 30px; font-size: 17px; line-height: 1; }
-.dice-choose .dice-switch { padding: 0 10px; border-radius: 14px; background: rgba(255, 255, 255, .09); }
+.dice-extra { display: flex; justify-content: center; align-items: center; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; }
+.dice-extra > div { display: flex; align-items: center; border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
+.dice-extra span b { display: inline-block; min-width: calc(24 * var(--px)); text-align: center; font-variant-numeric: tabular-nums; }
+.dice-extra button { height: calc(28 * var(--px)); touch-action: manipulation; }
+.dice-extra > div button { width: calc(30 * var(--px)); font-size: calc(17 * var(--px)); line-height: 1; }
+.dice-choose .dice-switch { padding: 0 calc(10 * var(--px)); border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-choose .dice-switch[aria-pressed="true"] { background: #fff; color: #14101c; }
 .dice-extra button:disabled { opacity: .4; cursor: default; }
-.dice-choose .dice-go { display: block; margin: 8px auto 6px; padding: 5px 16px; border-radius: 6px; background: #e50914; color: #fff; font-size: 13px; font-weight: 700; }
+.dice-choose .dice-go { display: block; margin: calc(8 * var(--px)) auto calc(6 * var(--px)); padding: calc(5 * var(--px)) calc(16 * var(--px)); border-radius: calc(6 * var(--px)); background: #e50914; color: #fff; font-size: calc(13 * var(--px)); font-weight: 700; }
 .dice-choose .dice-go:hover { background: #f6121d; }
 /* With several dice: which of them the look is for. */
-.dice-which { display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 8px; }
+.dice-which { display: flex; justify-content: center; align-items: center; gap: calc(4 * var(--px)); margin-top: calc(8 * var(--px)); }
 .dice-which[hidden], .dice-which [hidden] { display: none; }
-.dice-choose .dice-which button { height: 32px; min-width: 32px; padding: 1px; border-radius: 16px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, .09); touch-action: manipulation; }
-.dice-choose .dice-which button:first-child { padding: 0 10px; }
+.dice-choose .dice-which button { height: calc(32 * var(--px)); min-width: calc(32 * var(--px)); padding: 1px; border-radius: calc(16 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; background: rgba(255, 255, 255, .09); touch-action: manipulation; }
+.dice-choose .dice-which button:first-child { padding: 0 calc(10 * var(--px)); }
 .dice-choose .dice-which button:hover { background: rgba(255, 255, 255, .22); }
 .dice-choose .dice-which [aria-pressed="true"] { background: #fff; color: #14101c; }
-.dice-which img { display: block; width: 28px; height: 28px; margin: auto; }
-.dice-pick { display: grid; grid-template-columns: repeat(8, 33px); justify-content: center; margin: 4px 0 0; }
-.dice-pick button { width: 33px; height: 38px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
-.dice-pick img { width: 30px; height: 30px; border-radius: 50%; transition: transform .15s; }
+.dice-which img { display: block; width: calc(28 * var(--px)); height: calc(28 * var(--px)); margin: auto; }
+.dice-pick { display: grid; grid-template-columns: repeat(8, calc(33 * var(--px))); justify-content: center; margin: calc(4 * var(--px)) 0 0; }
+.dice-pick button { width: calc(33 * var(--px)); height: calc(38 * var(--px)); padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+.dice-pick img { width: calc(30 * var(--px)); height: calc(30 * var(--px)); border-radius: 50%; transition: transform .15s; }
 .dice-pick button:hover img { transform: scale(1.15); }
-.dice-pick [aria-pressed="true"] img { box-shadow: 0 0 0 2px #fff; }
-.dice-pick span { grid-column: 1 / -1; padding-top: 4px; text-align: center; font-size: 13px; font-weight: 600; opacity: .75; }
+.dice-pick [aria-pressed="true"] img { box-shadow: 0 0 0 calc(2 * var(--px)) #fff; }
+.dice-pick span { grid-column: 1 / -1; padding-top: calc(4 * var(--px)); text-align: center; font-size: calc(13 * var(--px)); font-weight: 600; opacity: .75; }
 /* ---- The recent rolls (src/history.ts), in the corner. */
-.dice-past { position: absolute; z-index: 5; top: calc(12px + var(--safe-top)); left: calc(12px + var(--safe-left)); font-size: 13px; }
-.dice-past button { padding: 7px 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 16px; background: rgba(12, 14, 26, .82); font-weight: 600; cursor: pointer; }
+.dice-past { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); left: calc(12 * var(--px) + var(--safe-left)); font-size: calc(13 * var(--px)); }
+.dice-past button { padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-weight: 600; cursor: pointer; }
 .dice-past button:hover { border-color: rgba(255, 255, 255, .5); }
-.dice-past > div { width: 230px; max-height: min(420px, 100vh - 80px); margin-top: 6px; padding: 10px 14px; overflow-y: auto; border-radius: 14px; background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
+.dice-past > div { width: calc(230 * var(--px)); max-height: min(calc(420 * var(--px)), 100vh - 80 * var(--px)); margin-top: calc(6 * var(--px)); padding: calc(10 * var(--px)) calc(14 * var(--px)); overflow-y: auto; border-radius: calc(14 * var(--px)); background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
 .dice-past [hidden] { display: none; }
-.dice-past ol { margin: 0 0 10px; padding: 0; list-style: none; }
-.dice-past li { display: flex; align-items: center; gap: 12px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
-.dice-past li > b { flex: none; min-width: 38px; text-align: center; font: 900 24px/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; }
-.dice-past li > div { display: flex; flex-wrap: wrap; gap: 0 10px; opacity: .85; }
+.dice-past ol { margin: 0 0 calc(10 * var(--px)); padding: 0; list-style: none; }
+.dice-past li { display: flex; align-items: center; gap: calc(12 * var(--px)); padding: calc(5 * var(--px)) 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.dice-past li > b { flex: none; min-width: calc(38 * var(--px)); text-align: center; font: 900 calc(24 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; }
+.dice-past li > div { display: flex; flex-wrap: wrap; gap: 0 calc(10 * var(--px)); opacity: .85; }
 .dice-past s { opacity: .6; }
 .dice-past .crit > b { color: #ffc861; }
 .dice-past .fumble > b { color: #ff6b6b; }
-.dice-past p { margin: 2px 0; }
+.dice-past p { margin: calc(2 * var(--px)) 0; }
 /* ---- The choice of scenery (src/scenery.ts), in the other corner. */
-.scenery { position: absolute; z-index: 5; top: calc(12px + var(--safe-top)); right: calc(12px + var(--safe-right)); font-size: 13px; font-weight: 600; }
+.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; }
 .scenery button { cursor: pointer; }
-.scenery-open { display: block; margin-left: auto; padding: 7px 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 16px; background: rgba(12, 14, 26, .82); font-weight: 600; }
+.scenery-open { display: block; margin-left: auto; padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-weight: 600; }
 .scenery-open:hover { border-color: rgba(255, 255, 255, .5); }
-.scenery > div { display: grid; grid-template-columns: repeat(2, 96px); gap: 10px; max-height: calc(100vh - 70px); margin-top: 6px; padding: 12px; overflow-y: auto; border-radius: 14px; background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
+.scenery > div { display: grid; grid-template-columns: repeat(2, calc(96 * var(--px))); gap: calc(10 * var(--px)); max-height: calc(100vh - 70 * var(--px)); margin-top: calc(6 * var(--px)); padding: calc(12 * var(--px)); overflow-y: auto; border-radius: calc(14 * var(--px)); background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
 .scenery [hidden] { display: none; }
 .scenery > div button { padding: 0; border: 0; background: none; font-weight: 600; }
-.scenery img { display: block; width: 96px; height: 60px; margin-bottom: 4px; border-radius: 8px; background: #120b1a; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); }
-.scenery > div button:hover img { box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
-.scenery [aria-pressed="true"] img, .scenery [aria-pressed="true"]:hover img { box-shadow: 0 0 0 2px #fff; }
+.scenery img { display: block; width: calc(96 * var(--px)); height: calc(60 * var(--px)); margin-bottom: calc(4 * var(--px)); border-radius: calc(8 * var(--px)); background: #120b1a; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); }
+.scenery > div button:hover img { box-shadow: 0 0 0 calc(2 * var(--px)) rgba(255, 255, 255, .5); }
+.scenery [aria-pressed="true"] img, .scenery [aria-pressed="true"]:hover img { box-shadow: 0 0 0 calc(2 * var(--px)) #fff; }
 .scenery [aria-pressed="false"] span { opacity: .75; }
 .scenery p { grid-column: 1 / -1; margin: 0; font-weight: 400; }
 @media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
@@ -146,7 +150,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
 /* Where there is room beside the dice, the card stands there, so the dice can come close in the middle. */
 @media (min-width: 901px), (max-height: 620px) and (orientation: landscape) {
-  .dice-cards { top: 0; bottom: 0; align-items: center; justify-content: flex-end; padding-right: calc(24px + var(--safe-right)); }
+  .dice-cards { top: 0; bottom: 0; align-items: center; justify-content: flex-end; padding-right: calc(24 * var(--px) + var(--safe-right)); }
 }
 /* A phone on its side has little height: the looks stand in two rows instead of three. */
 @media (max-height: 620px) and (orientation: landscape) {

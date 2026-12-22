@@ -9,6 +9,7 @@ import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, readBonus, readLooks, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { eachDie, makeHistory } from './history.js';
+import { growth } from './pixels.js';
 import { makeShake } from './shake.js';
 import { makeSmooth } from './smooth.js';
 import { makeDiceSound } from './sound.js';
@@ -16,7 +17,7 @@ import { makeDiceSound } from './sound.js';
 /** A D20 seen from the front, for when a die's picture can't load. */
 const OUTLINE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.2l8.5 4.9v9.8L12 21.8l-8.5-4.9V7.1z"/><path d="M12 7l5 8.4H7z"/><path d="M12 2.2V7M3.5 7.1L12 7l8.5.1M3.5 7.1L7 15.4l-3.5 1.5M20.5 7.1L17 15.4l3.5 1.5M7 15.4l5 6.4 5-6.4"/></svg>';
 
-/** How high over the table a die is held, how far the pointer moves before it is picked up (pixels), and which last bit of a swing counts as the throw (milliseconds). */
+/** How high over the table a die is held, how far the pointer moves before it is picked up (pixels, more on a big screen), and which last bit of a swing counts as the throw (milliseconds). */
 const HELD = 1.7;
 const PICK_UP = 6;
 const SWING = 90;
@@ -605,7 +606,7 @@ export function makeTable(el: HTMLElement): Table {
       const now = performance.now();
       const at = place(e);
       if (!holding) {
-        if (hand || Math.hypot(e.clientX - down.x, e.clientY - down.y) < PICK_UP) return;
+        if (hand || Math.hypot(e.clientX - down.x, e.clientY - down.y) < PICK_UP * growth(el.clientWidth, el.clientHeight)) return;
         holding = busy = true;
         hand = { ...take(t, d), ...at, trail: [], last: now };
         el.classList.add('dice-holding');
