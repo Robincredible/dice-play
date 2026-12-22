@@ -68,7 +68,7 @@ async function photograph([size, small, icons]) {
     pen.imageSmoothingQuality = 'high';
     if (colour) { pen.fillStyle = colour; pen.fillRect(0, 0, px, px); }
     // (The D4 hangs low around its middle.)
-    view.draw([{ type, position: type === 'd4' ? [0, -0.1, 0.17] : [0, 0, 0], rotation: pose(shapeOf(type)), design, spot: { x: 0, y: 0 }, won: type === 'd4' ? 0 : shapeOf(type).sides.length, light: 0.35, solid: 1 }], true);
+    view.draw([{ type, position: type === 'd4' ? [0, -0.1, 0.17] : [0, 0, 0], rotation: pose(shapeOf(type)), design, spot: { x: 0, y: 0 }, won: type === 'd4' ? 0 : shapeOf(type).sides.length, light: 0.35, solid: 1, close: 0 }], true);
     const cut = canvas.width * 0.206 * room;
     pen.drawImage(canvas, (canvas.width - cut) / 2, (canvas.height - cut) / 2, cut, cut, 0, 0, px, px);
     return photo;
