@@ -1,5 +1,5 @@
 // Which dice are rolled: the seven of a tabletop set, how many of each, what they are called
-// and what a whole roll adds up to. No drawing and no browser code besides the saved choice, so the
+// and what a whole roll adds up to, with a bonus and with advantage. No drawing and no browser code besides the saved choice, so the
 // tests can run it too.
 import type { DieType } from './physics.js';
 
@@ -15,9 +15,18 @@ export const DICE_TYPES: { type: DieType; name: string; title: string }[] = [
 ];
 /** The most dice in one roll. */
 export const MOST_DICE = 6;
+/** The biggest bonus, and (below zero) the biggest penalty. */
+export const MOST_BONUS = 20;
+
+/** How many recent rolls are kept. */
+export const MOST_PAST = 20;
 
 /** One die of a finished roll. D10s go from 1 to 10, where 10 is the side with 0 (or 00). */
 export interface Rolled { type: DieType; number: number }
+/** What is done with the numbers: a bonus is added, and with advantage only the highest D20 counts. */
+export interface Extras { bonus: number; advantage: boolean }
+/** A finished roll: what it adds up to, the bonus in that, whether a D20 that counts alone shows 20 or 1, and every die (`out`: it doesn't count). */
+export interface Result { total: number; bonus: number; natural: boolean; dice: (Rolled & { out: boolean })[] }
 
 /** What is written on a side: a D10 has 0 for its ten, and the one with tens has 10 to 90 and 00. */
 export function sideText(type: DieType, number: number): string {
@@ -41,6 +50,34 @@ export function total(dice: Rolled[]): number {
   return ones.reduce((n, one) => n + one, sum);
 }
 
+/**
+ * The result of a roll with everything that belongs to it. With advantage the highest D20 counts and
+ * the other D20s are out (with equal ones, the first counts). Other dice always count.
+ */
+export function score(rolled: Rolled[], { bonus, advantage }: Extras): Result {
+  const highest = Math.max(...rolled.filter((d) => d.type === 'd20').map((d) => d.number));
+  const best = rolled.findIndex((d) => d.type === 'd20' && d.number === highest);
+  const dice = rolled.map((d, i) => ({ ...d, out: advantage && d.type === 'd20' && i !== best }));
+  const counts = dice.filter((d) => !d.out);
+  const alone = counts.length === 1 ? counts[0]! : null;
+  return { total: total(counts) + bonus, bonus, natural: alone?.type === 'd20' && (alone.number === 20 || alone.number === 1), dice };
+}
+
+/** Whether these dice can be rolled with advantage: there is exactly one D20, and room for a second one. */
+export const canHaveAdvantage = (set: DieType[]) => set.filter((t) => t === 'd20').length === 1 && set.length < MOST_DICE;
+
+/** The dice that are really thrown: with advantage a second D20 joins the first. */
+export const thrownSet = (set: DieType[], advantage: boolean): DieType[] => (advantage && canHaveAdvantage(set) ? [...set, 'd20'] : set);
+
+/** Reads a saved bonus: a whole number from -20 to 20, or 0 when it makes no sense. */
+export function readBonus(saved: string | null): number {
+  const bonus = Number(saved);
+  return Number.isInteger(bonus) && Math.abs(bonus) <= MOST_BONUS ? bonus : 0;
+}
+
+/** A bonus the way people write it: "+5", "\u22122" (with a real minus sign) or "0". */
+export const signed = (bonus: number) => (bonus > 0 ? `+${bonus}` : bonus < 0 ? `\u2212${-bonus}` : '0');
+
 /** The dice in words, the biggest first: "D20 + 2D6". */
 export function setText(set: DieType[]): string {
   return [...DICE_TYPES].reverse().map(({ type, name }) => {
@@ -54,3 +91,21 @@ export function readSet(saved: string | null): DieType[] {
   const set = (saved || '').split(',').filter((t): t is DieType => DICE_TYPES.some((d) => d.type === t)).slice(0, MOST_DICE);
   return set.length ? set : ['d20'];
 }
+
+/**
+ * Reads the saved recent rolls. Somebody (or an older version of this page) may have saved something else
+ * there, so everything is checked, and a roll that makes no sense is left out.
+ */
+export function readPast(saved: string | null): Result[] {
+  let list: unknown;
+  try { list = JSON.parse(saved || '[]'); } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  return (list as (Partial<Result> | null)[]).flatMap((r) => {
+    const right = r && Number.isInteger(r.total) && Array.isArray(r.dice) && r.dice.length > 0
+      && r.dice.every((d) => d && DICE_TYPES.some((x) => x.type === d.type) && Number.isInteger(d.number));
+    return right ? [{ total: r.total!, bonus: readBonus(String(r.bonus)), natural: r.natural === true, dice: r.dice!.map((d) => ({ type: d.type, number: d.number, out: d.out === true })) }] : [];
+  }).slice(0, MOST_PAST);
+}
+
+/** The recent rolls with one more roll in front; the oldest goes when it gets too long. */
+export const withRoll = (past: Result[], result: Result): Result[] => [result, ...past].slice(0, MOST_PAST);

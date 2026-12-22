@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Quat, type Vec3 } from '../src/physics.ts';
-import { DICE_TYPES, readSet, setText, sideText, total } from '../src/diceset.ts';
+import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { makeShakeSpotter } from '../src/shake.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
 function seeded(seed: number): () => number {
@@ -109,6 +110,62 @@ test('dice add up: a die with tens and a D10 make 1 to 100', () => {
   assert.equal(setText(['d6', 'd20', 'd6']), 'D20 + 2D6');
   assert.deepEqual(readSet('d6,d6,nope'), ['d6', 'd6']);
   assert.deepEqual([readSet(null), readSet('x')], [['d20'], ['d20']]);
+});
+
+test('a bonus is added, and with advantage only the higher D20 counts', () => {
+  const plain = { bonus: 0, advantage: false };
+  const [low, high, six] = [{ type: 'd20', number: 4 }, { type: 'd20', number: 17 }, { type: 'd6', number: 3 }] as const;
+  assert.equal(score([low], { ...plain, bonus: 5 }).total, 9);
+  assert.equal(score([low], { ...plain, bonus: -6 }).total, -2);
+  assert.equal(score([low, high], plain).total, 21, 'without advantage both count');
+  for (const dice of [[low, high, six], [high, low, six]]) {
+    const r = score(dice, { bonus: 2, advantage: true });
+    assert.equal(r.total, 22);
+    assert.deepEqual(r.dice.filter((d) => d.out).map((d) => d.number), [4]);
+  }
+  assert.equal(score([high, high], { ...plain, advantage: true }).dice.filter((d) => d.out).length, 1, 'of two equal ones, one counts');
+  assert.equal(score([low], { ...plain, advantage: true }).total, 4, 'one alone always counts');
+  /** Whether these D20s make a natural 20 or 1. */
+  const natural = (advantage: boolean, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, advantage }).natural;
+  assert.deepEqual([natural(false, 5, 20), natural(true, 0, 20, 3), natural(true, 0, 1, 1)], [true, true, true]);
+  assert.deepEqual([natural(false, 1, 19), natural(true, 0, 1, 3), natural(false, 0, 20, 20)], [false, false, false]);
+});
+
+test('advantage throws a second D20 when there is one, and never more than six dice', () => {
+  assert.deepEqual(thrownSet(['d20', 'd6'], true), ['d20', 'd6', 'd20']);
+  assert.deepEqual(thrownSet(['d20', 'd6'], false), ['d20', 'd6']);
+  assert.deepEqual(thrownSet(['d6'], true), ['d6']);
+  assert.ok(!canHaveAdvantage(['d20', 'd20']) && !canHaveAdvantage(['d20', 'd6', 'd6', 'd6', 'd6', 'd6']));
+  assert.equal(thrownSet(['d20', 'd6', 'd6', 'd6', 'd6'], true).length, 6);
+});
+
+test('a saved bonus and saved rolls are read back, and nonsense is left out', () => {
+  assert.deepEqual(['5', '-20', '21', '1.5', 'x', null].map(readBonus), [5, -20, 0, 0, 0, 0]);
+  assert.deepEqual([signed(5), signed(-2), signed(0)], ['+5', '\u22122', '0']);
+  const roll = score([{ type: 'd20', number: 4 }, { type: 'd20', number: 20 }], { bonus: 3, advantage: true });
+  assert.deepEqual(readPast(JSON.stringify([roll])), [roll]);
+  assert.deepEqual([readPast(null), readPast('{'), readPast('{}')], [[], [], []]);
+  assert.deepEqual(readPast(JSON.stringify([null, 3, { total: 3 }, { total: 3, dice: [{ type: '<b>', number: 3 }] }, { total: '3', dice: [] }, roll])), [roll]);
+  let past = [roll];
+  for (let i = 0; i < 30; i++) past = withRoll(past, { ...roll, total: i });
+  assert.ok(past.length === MOST_PAST && past[0]!.total === 29, 'the newest first, the oldest gone');
+});
+
+test('a shake is a few hard swings back and forth, not a bump or a walk', () => {
+  /** How many shakes are heard in some seconds of movement along x, at 60 movements a second. */
+  const shakes = (seconds: number, move: (t: number) => number) => {
+    const spot = makeShakeSpotter();
+    let n = 0;
+    for (let i = 0; i < seconds * 60; i++) if (spot(move(i / 60), 1, 0, (i * 1000) / 60)) n++;
+    return n;
+  };
+  /** Swinging back and forth: how hard, and how often a second. */
+  const swing = (hard: number, often: number) => (t: number) => hard * Math.sin(2 * Math.PI * often * t);
+  assert.equal(shakes(1, swing(22, 4)), 1);
+  assert.equal(shakes(10, swing(6, 2)), 0, 'walking');
+  assert.equal(shakes(3, (t) => (t < 0.1 ? 40 : 0)), 0, 'one bump');
+  assert.equal(shakes(3, (t) => (t < 0.1 ? 30 : t < 0.2 ? -30 : 0)), 0, 'picked up and stopped');
+  assert.equal(shakes(5, swing(22, 0.5)), 0, 'slow swings');
 });
 
 test('the dice to choose from are the ones there are', () => {

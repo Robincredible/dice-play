@@ -60,6 +60,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-each { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; max-width: 260px; margin: 0 auto 2px; font-size: 13px; }
 .dice-each span { opacity: .85; }
 .dice-each b { color: var(--ink); }
+.dice-each s { opacity: .6; }
 .dice-card.on .dice-choose { pointer-events: auto; }
 .dice-choose button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .dice-set { display: flex; justify-content: center; margin-top: 4px; }
@@ -75,6 +76,15 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-less b { min-width: 16px; height: 16px; border-radius: 8px; background: #e50914; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
 .dice-less:not(:disabled):hover b { font-size: 0; }
 .dice-less:not(:disabled):hover b::before { content: "\2212"; font-size: 13px; }
+/* What is done with the roll: a bonus, advantage, and (on a phone) shaking. */
+.dice-extra { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; font-weight: 600; }
+.dice-extra > div { display: flex; align-items: center; border-radius: 14px; background: rgba(255, 255, 255, .09); }
+.dice-extra span b { display: inline-block; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.dice-extra button { height: 28px; touch-action: manipulation; }
+.dice-extra > div button { width: 30px; font-size: 17px; line-height: 1; }
+.dice-choose .dice-switch { padding: 0 10px; border-radius: 14px; background: rgba(255, 255, 255, .09); }
+.dice-choose .dice-switch[aria-pressed="true"] { background: #fff; color: #14101c; }
+.dice-extra button:disabled { opacity: .4; cursor: default; }
 .dice-choose .dice-go { display: block; margin: 8px auto 6px; padding: 5px 16px; border-radius: 6px; background: #e50914; color: #fff; font-size: 13px; font-weight: 700; }
 .dice-choose .dice-go:hover { background: #f6121d; }
 .dice-pick { display: grid; grid-template-columns: repeat(6, 38px); justify-content: center; margin: 4px 0 0; }
@@ -83,6 +93,20 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-pick button:hover img { transform: scale(1.15); }
 .dice-pick [aria-pressed="true"] img { box-shadow: 0 0 0 2px #fff; }
 .dice-pick span { grid-column: 1 / -1; padding-top: 4px; text-align: center; font-size: 13px; font-weight: 600; opacity: .75; }
+/* ---- The recent rolls (src/history.ts), in the corner. */
+.dice-past { position: absolute; z-index: 5; top: calc(12px + var(--safe-top)); left: calc(12px + var(--safe-left)); font-size: 13px; }
+.dice-past button { padding: 7px 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 16px; background: rgba(12, 14, 26, .82); font-weight: 600; cursor: pointer; }
+.dice-past button:hover { border-color: rgba(255, 255, 255, .5); }
+.dice-past > div { width: 230px; max-height: min(420px, 100vh - 80px); margin-top: 6px; padding: 10px 14px; overflow-y: auto; border-radius: 14px; background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
+.dice-past [hidden] { display: none; }
+.dice-past ol { margin: 0 0 10px; padding: 0; list-style: none; }
+.dice-past li { display: flex; align-items: center; gap: 12px; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.dice-past li > b { flex: none; min-width: 38px; text-align: center; font: 900 24px/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; }
+.dice-past li > div { display: flex; flex-wrap: wrap; gap: 0 10px; opacity: .85; }
+.dice-past s { opacity: .6; }
+.dice-past .crit > b { color: #ffc861; }
+.dice-past .fumble > b { color: #ff6b6b; }
+.dice-past p { margin: 2px 0; }
 /* Where there is room beside the dice, the card stands there, so the dice can come close in the middle. */
 @media (min-width: 901px), (max-height: 620px) and (orientation: landscape) {
   .dice-cards { top: 0; bottom: 0; align-items: center; justify-content: flex-end; padding-right: calc(24px + var(--safe-right)); }

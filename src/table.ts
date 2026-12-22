@@ -1,11 +1,14 @@
 // The table: throws the dice, shows what came up, and lets people grab, drop and throw them. When all
 // dice lie still they come close with their number upright, and a card says what they add up to. The
-// card also has the dice to roll next and their looks to pick from; both are remembered in this browser.
+// card also has the dice to roll next, a bonus, advantage and the looks to pick from; all of it is
+// remembered in this browser.
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
-// draw.ts, the sound in sound.ts.)
+// draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts.)
 import { blend, mulQuat, rollDie, rollFromHand, shapeOf, showSide, unitQuat, type DieType, type Quat, type Roll, type Vec3 } from './physics.js';
-import { DICE_TYPES, MOST_DICE, readSet, setText, sideText, total } from './diceset.js';
+import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, readBonus, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
+import { eachDie, makeHistory } from './history.js';
+import { makeShake } from './shake.js';
 import { makeDiceSound } from './sound.js';
 
 /** A D20 seen from the front, for when a die's picture can't load. */
@@ -31,8 +34,8 @@ export interface Table {
   lay(): void;
 }
 
-/** One die on the table: its roll, when it started, where on the screen, and (once it lies still) what you grab it by. */
-interface Die { type: DieType; roll: Roll; from: number; start: number; spot: Spot; grip: HTMLElement | null; close?: Pose }
+/** One die on the table: its roll, when it started, where on the screen, (once it lies still) what you grab it by, and whether it doesn't count (the lower D20 with advantage). */
+interface Die { type: DieType; roll: Roll; from: number; start: number; spot: Spot; grip: HTMLElement | null; close?: Pose; out?: boolean }
 /** How a die is held up close to show its number. */
 interface Pose { position: Vec3; rotation: Quat; spot: Spot }
 /** The dice on the table: their look, whether all of them have stopped, their card, and how close they are. */
@@ -45,10 +48,16 @@ interface Hand { type: DieType; design: DieDesign; position: Vec3; rotation: Qua
 /** Where the chosen look and the chosen dice are kept in this browser. */
 const DESIGN_KEY = 'dice-play.look';
 const SET_KEY = 'dice-play.dice';
+const BONUS_KEY = 'dice-play.bonus';
+const ADVANTAGE_KEY = 'dice-play.advantage';
 /** The chosen look. Before the first choice: Confetti. */
 const myDesign = () => designById(localStorage.getItem(DESIGN_KEY) || 'confetti');
 /** The chosen dice. Before the first choice: one D20. */
 const myDice = () => readSet(localStorage.getItem(SET_KEY));
+/** The chosen bonus. Before the first choice: none. */
+const myBonus = () => readBonus(localStorage.getItem(BONUS_KEY));
+/** Whether the chosen dice are rolled with advantage. */
+const myAdvantage = () => localStorage.getItem(ADVANTAGE_KEY) === 'on' && canHaveAdvantage(myDice());
 /** The file with the little picture of a die in a look (made by scripts/make-pictures.mjs). */
 export const diePicture = (design: string, type: DieType) => `dice/${design}-${type}.webp`;
 /** An outlined die in a look's colour, in place of a picture that can't load. */
@@ -59,6 +68,8 @@ const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Makes the table in an element that fills the page. */
 export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
+  const shake = makeShake(() => roll());
+  const past = makeHistory(el);
   const cards = document.createElement('div');
   cards.className = 'dice-cards';
   cards.setAttribute('role', 'status');
@@ -115,7 +126,7 @@ export function makeTable(el: HTMLElement): Table {
     const fit = (wide: number, high: number) => Array.from({ length: n }, (_, i) => i + 1)
       .map((cols) => ({ cols, cell: Math.min(wide / cols, high / Math.ceil(n / cols), (h * CLOSE) / 0.88) }))
       .reduce((a, b) => (b.cell > a.cell + 0.5 ? b : a));
-    const beside = left > w / 2;
+    const beside = left > top; // (more room next to the card than above it)
     const high = (beside ? h : top) - 12;
     // In the middle of the page, unless they'd be a lot smaller than in all the room left of the card.
     let [middle, best] = [w / 2, fit(beside ? 2 * left - w : w - 16, high)];
@@ -207,7 +218,9 @@ export function makeTable(el: HTMLElement): Table {
         // Lying still: its number lights up over a quarter of a second.
         const light = Math.max(0, Math.min(1, over(d) * 4));
         if (light < 1) moving = true;
-        shots.push({ type: d.type, position, rotation, design: t.design, spot, won: d.roll.number, light, solid: 1 });
+        // One that doesn't count goes dark and pale while it comes close.
+        const gone = d.out ? m : 0;
+        shots.push({ type: d.type, position, rotation, design: t.design, spot, won: d.roll.number, light: light * (1 - gone), solid: 1 - 0.65 * gone });
       }
     }
     if (hand && ready) { shots.push(carry(hand, now)); moving = true; }
@@ -257,15 +270,19 @@ export function makeTable(el: HTMLElement): Table {
     t.landed = true;
     busy = false;
     const order = DICE_TYPES.map((x) => x.type);
-    const rolled = t.dice.map((d) => ({ type: d.type, number: d.roll.number })).sort((a, b) => order.indexOf(b.type) - order.indexOf(a.type));
-    const sum = total(rolled);
-    const alone = rolled.length === 1 ? rolled[0]! : null;
-    const natural = alone?.type === 'd20' && (sum === 20 || sum === 1);
-    // Several dice: what each one shows, under the total.
-    const each = alone ? '' : `<p class="dice-each">${rolled.map((d) => `<span>${DICE_TYPES.find((x) => x.type === d.type)!.name} <b>${sideText(d.type, d.number)}</b></span>`).join('')}</p>`;
-    // (A single die says what is on it: 00 on the one with tens.)
-    const card = makeCard(`<div class="dice-said"><span>${natural ? 'Natural' : 'You rolled'}</span><b>${alone ? sideText(alone.type, alone.number) : sum}</b></div>${each}`, t);
-    if (natural) card.classList.add(sum === 20 ? 'crit' : 'fumble');
+    const dice = [...t.dice].sort((a, b) => order.indexOf(b.type) - order.indexOf(a.type));
+    const result = score(dice.map((d) => ({ type: d.type, number: d.roll.number })), { bonus: myBonus(), advantage: myAdvantage() });
+    dice.forEach((d, i) => { d.out = result.dice[i]!.out; });
+    past.add(result);
+    const { natural, bonus } = result;
+    const top = result.dice.find((d) => !d.out)!.number; // (of a natural 20 or 1: which of the two)
+    const alone = dice.length === 1 && !bonus ? dice[0]! : null;
+    // Several dice or a bonus: what each one shows, under the total.
+    const each = alone ? '' : `<p class="dice-each">${eachDie(result)}</p>`;
+    // (A single die says what is on it: 00 on the one with tens. A natural 20 with a bonus says both: "Natural 20", and the total.)
+    const said = natural ? (bonus ? `Natural ${top}` : 'Natural') : 'You rolled';
+    const card = makeCard(`<div class="dice-said"><span>${said}</span><b>${alone ? sideText(alone.type, alone.roll.number) : result.total}</b></div>${each}`, t);
+    if (natural) card.classList.add(top === 20 ? 'crit' : 'fumble');
     holdUp(t);
     zoomTo(t, 1);
     for (const d of t.dice) if (d.grip) fitGrip(t, d);
@@ -288,8 +305,8 @@ export function makeTable(el: HTMLElement): Table {
 
   /**
    * What the card has to choose from: how many of each die to roll next (tap one to add it, or its
-   * minus to take one away), and the look of the dice, which the ones lying there get at once. Both are
-   * kept for next time.
+   * minus to take one away), a bonus, advantage and shaking, and the look of the dice, which the ones
+   * lying there get at once. All of it is kept for next time.
    */
   function chooser(t: Throw, card: HTMLElement): HTMLElement {
     const box = document.createElement('div');
@@ -298,6 +315,11 @@ export function makeTable(el: HTMLElement): Table {
       <div class="dice-set" role="group" aria-label="Dice to roll">${DICE_TYPES.map((x) => `<div>
         <button type="button" data-add="${x.type}" title="Add a ${x.title}" aria-label="Add a ${x.title}"><img alt="" draggable="false" width="32" height="32"><span>${x.name}</span></button>
         <button type="button" class="dice-less" data-less="${x.type}" title="One ${x.name} less" aria-label="One ${x.name} less"></button></div>`).join('')}</div>
+      <div class="dice-extra">
+        <div role="group" aria-label="Bonus"><button type="button" data-bonus="-1" title="Bonus 1 lower" aria-label="Bonus 1 lower">\u2212</button><span aria-live="polite">Bonus <b></b></span><button type="button" data-bonus="1" title="Bonus 1 higher" aria-label="Bonus 1 higher">+</button></div>
+        <button type="button" class="dice-switch" data-advantage>Advantage</button>
+        ${shake.possible ? '<button type="button" class="dice-switch" data-shake title="Shake your device to roll">Shake</button>' : ''}
+      </div>
       <button type="button" class="dice-go" data-roll></button>
       <div class="dice-pick" role="group" aria-label="Choose the look of your dice">${DESIGNS.map((x) => `<button type="button" data-id="${x.id}" title="${x.name}" aria-label="${x.name}"><img src="${diePicture(x.id, 'd20')}" alt="" draggable="false" width="30" height="30"></button>`).join('')}<span></span></div>`;
     const name = box.querySelector<HTMLElement>('.dice-pick > span')!;
@@ -306,14 +328,22 @@ export function makeTable(el: HTMLElement): Table {
       const set = myDice();
       card.style.setProperty('--ink', t.design.text);
       name.textContent = t.design.name;
-      box.querySelector('[data-roll]')!.textContent = `Roll ${setText(set)}`;
+      const [bonus, advantage] = [myBonus(), myAdvantage()];
+      box.querySelector('[data-roll]')!.textContent = `Roll ${setText(set)}${bonus ? ` ${bonus > 0 ? '+' : '\u2212'} ${Math.abs(bonus)}` : ''}${advantage ? ' with advantage' : ''}`;
+      box.querySelector('.dice-extra b')!.textContent = signed(bonus);
+      for (const b of box.querySelectorAll<HTMLButtonElement>('[data-bonus]')) b.disabled = Math.abs(bonus + Number(b.dataset.bonus)) > MOST_BONUS;
+      const higher = box.querySelector<HTMLButtonElement>('[data-advantage]')!;
+      higher.setAttribute('aria-pressed', String(advantage));
+      higher.disabled = !canHaveAdvantage(set);
+      higher.title = higher.disabled ? 'Needs exactly one D20, and room for a second' : 'Rolls two D20s, and the higher one counts';
+      box.querySelector('[data-shake]')?.setAttribute('aria-pressed', String(shake.on()));
       for (const b of box.querySelectorAll<HTMLElement>('[data-id]')) b.setAttribute('aria-pressed', String(b.dataset.id === t.design.id));
       for (const b of box.querySelectorAll<HTMLButtonElement>('[data-add]')) {
         const type = b.dataset.add as DieType;
         const many = set.filter((x) => x === type).length;
         b.querySelector('img')!.src = diePicture(t.design.id, type);
         b.classList.toggle('on', many > 0);
-        b.disabled = set.length >= MOST_DICE;
+        b.disabled = thrownSet(set, advantage).length >= MOST_DICE;
         const less = b.nextElementSibling as HTMLButtonElement;
         less.hidden = !many;
         less.disabled = set.length < 2;
@@ -330,20 +360,27 @@ export function makeTable(el: HTMLElement): Table {
     box.onclick = (e) => {
       const button = (e.target as HTMLElement).closest<HTMLElement>('button');
       if (!button) return;
-      const { id, add, less } = button.dataset;
+      const { id, add, less, bonus } = button.dataset;
       if ('roll' in button.dataset) { roll(); return; }
       const set = myDice();
-      if (id) {
+      if ('shake' in button.dataset) {
+        // (Asked right in this tap, as an iPhone wants it. The answer may take a while.)
+        void shake.turn(!shake.on()).then((on) => { button.textContent = !on && button.getAttribute('aria-pressed') === 'true' ? 'Shake not allowed' : 'Shake'; show(); });
+      } else if ('advantage' in button.dataset) {
+        localStorage.setItem(ADVANTAGE_KEY, myAdvantage() ? 'off' : 'on');
+      } else if (bonus) {
+        localStorage.setItem(BONUS_KEY, String(readBonus(String(myBonus() + Number(bonus)))));
+      } else if (id) {
         t.design = designById(id);
         localStorage.setItem(DESIGN_KEY, id);
-      } else if (add && set.length < MOST_DICE) {
+      } else if (add && thrownSet(set, myAdvantage()).length < MOST_DICE) {
         localStorage.setItem(SET_KEY, [...set, add].join(','));
       } else if (less && set.length > 1) {
         set.splice(set.indexOf(less as DieType), 1);
         localStorage.setItem(SET_KEY, set.join(','));
       }
       show();
-      (document.activeElement as HTMLElement | null)?.blur?.(); // (so space and Enter roll again)
+      if (e.detail) (document.activeElement as HTMLElement | null)?.blur?.(); // (a real click: so space and Enter roll again. With the keys you stay where you are.)
       animate();
     };
     show();
@@ -376,7 +413,7 @@ export function makeTable(el: HTMLElement): Table {
     const calm = !v || lessMotion();
     const start = performance.now();
     const spots: Spot[] = [];
-    const dice = myDice().map((type, i): Die => {
+    const dice = thrownSet(myDice(), myAdvantage()).map((type, i): Die => {
       const roll = rollDie(type, el.clientHeight > el.clientWidth ? 20 : 16);
       const spot = pickSpot(spots);
       spots.push(spot);
@@ -401,7 +438,7 @@ export function makeTable(el: HTMLElement): Table {
     if (!v) { choose(); return; }
     v.resize();
     const spots: Spot[] = [];
-    const dice = myDice().map((type): Die => {
+    const dice = thrownSet(myDice(), myAdvantage()).map((type): Die => {
       const spot = pickSpot(spots);
       spots.push(spot);
       const roll = rollDie(type, 16, Math.random, type === 'd100' ? 9 : Number(type.slice(1)));
