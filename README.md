@@ -5,6 +5,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
 - **18 looks**, from Confetti to Mystic, drawn by the graphics chip.
 - **Fair rolls.** Every throw is a real physics simulation, and whatever lands on top is the result. The tests check this for every die.
+- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
 - **Works offline** after the first visit, and can be added to a phone's home screen.
 
 ## How to play
@@ -15,8 +16,12 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Throw one die yourself | Drag it, swing, and let go |
 | Drop one die | Drag it, hold still, and let go |
 | Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first |
+| Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
+| Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
+| Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
+| See your recent rolls | Press "Recent rolls" in the corner |
 
-Your dice and look are remembered in your browser. Nothing is sent anywhere.
+Your dice, look, extras and recent rolls are remembered in your browser. Nothing is sent anywhere.
 
 ## Run it on your computer
 
@@ -52,7 +57,9 @@ A roll goes through the files in this order:
 
 | File | What it's for |
 | --- | --- |
-| `src/diceset.ts` | The kinds of dice, how a roll adds up, and reading the saved choice |
+| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), and reading what was saved |
+| `src/history.ts` | The list of recent rolls |
+| `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
