@@ -68,11 +68,12 @@ export function makeTable(el: HTMLElement): Table {
   let ready: DieView | null = null;
   let thrown: Throw | null = null;
   let hand: Hand | null = null;
+  let hint: HTMLElement | null = null; // "Tap to roll", until the first roll
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let frame = 0;
 
   /** The drawing side, made the first time it's needed. */
-  const getView = async () => (ready = await (view ||= makeDieView(el)));
+  const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
 
   // ---- Where the dice are
 
@@ -224,6 +225,31 @@ export function makeTable(el: HTMLElement): Table {
     frame = requestAnimationFrame(tick);
   }
 
+  // ---- The hint
+
+  /** Shows "Tap to roll" under the dice that lie ready. It's a real button, so it can also be tapped itself, and reached with the Tab key or a screen reader. */
+  function showHint() {
+    hint = document.createElement('button');
+    hint.className = 'dice-hint';
+    hint.textContent = 'Tap to roll';
+    hint.onclick = roll;
+    el.append(hint);
+    fitHint();
+  }
+
+  /** Puts the hint just under the lowest die, but never off the page. */
+  function fitHint() {
+    if (!hint || !ready || !thrown) return;
+    const low = Math.max(...thrown.dice.map((d) => { const { y, size } = seenAt(d); return y + size / 2; }));
+    hint.style.top = `${Math.min(low + 12, el.clientHeight - hint.offsetHeight - 12)}px`;
+  }
+
+  /** Takes the hint away: somebody rolled, grabbed a die or opened the card. */
+  function dropHint() {
+    hint?.remove();
+    hint = null;
+  }
+
   // ---- The card
 
   /** All dice have stopped: show what came up in the card, and bring the dice close. */
@@ -247,6 +273,7 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Puts the card on the page with everything to choose from, and slides it in. */
   function makeCard(html: string, t: Throw): HTMLElement {
+    dropHint();
     const card = document.createElement('div');
     card.className = 'dice-card';
     card.innerHTML = html;
@@ -327,6 +354,7 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Takes the dice off the table, with their card and what they are grabbed by. */
   function clear() {
+    dropHint();
     thrown?.card?.remove();
     for (const d of thrown?.dice || []) d.grip?.remove();
     thrown = null;
@@ -381,6 +409,7 @@ export function makeTable(el: HTMLElement): Table {
     });
     centre(dice);
     thrown = { dice, design: myDesign(), landed: true, card: null };
+    showHint();
     animate();
   }
 
@@ -454,6 +483,7 @@ export function makeTable(el: HTMLElement): Table {
   /** Takes a die off the table and into the hand, as it lay there. The others go back to the table and wait for it. */
   function take(t: Throw, d: Die): Pick<Hand, 'type' | 'design' | 'position' | 'rotation' | 'spin'> {
     ready!.resize();
+    dropHint();
     const m = closeness(t, performance.now());
     const { position, rotation, spot } = poseOf(d, d.roll.seconds, m);
     const seen = ready!.onScreen(position, spot);
@@ -501,6 +531,7 @@ export function makeTable(el: HTMLElement): Table {
     if (thrown) {
       if (thrown.zoom?.to) holdUp(thrown);
       for (const d of thrown.dice) fitGrip(thrown, d);
+      fitHint();
     }
     animate();
   });

@@ -461,8 +461,14 @@ function makeMesh(gl: WebGL2RenderingContext, program: WebGLProgram, data: Float
   return mesh;
 }
 
-/** Puts the dice's canvas on the table. Null when this browser has no WebGL 2 (the roll then only shows its number). */
-export async function makeDieView(table: HTMLElement): Promise<DieView | null> {
+/**
+ * Puts the dice's canvas on the table. Null when this browser has no WebGL 2 (the roll then only shows its number).
+ *
+ * A device can take the graphics chip away from a page, for example a phone while the page is in the
+ * background. Everything on the chip is gone then. When the page gets the chip back, all of it is made
+ * again and `redraw` is called, because the canvas is still empty at that moment.
+ */
+export async function makeDieView(table: HTMLElement, redraw: () => void = () => {}): Promise<DieView | null> {
   const canvas = document.createElement('canvas');
   canvas.className = 'dice-canvas';
   canvas.setAttribute('aria-hidden', 'true');
@@ -470,14 +476,8 @@ export async function makeDieView(table: HTMLElement): Promise<DieView | null> {
   if (!gl) return null;
   // The numbers' font has to be there before they are drawn. (Not longer than this: without a connection it may never come.)
   try { await Promise.race([document.fonts.load('500 80px Lexend', '0123456789'), new Promise((r) => setTimeout(r, 3000))]); } catch {}
-  let die: WebGLProgram, shadow: WebGLProgram;
-  try {
-    die = makeProgram(gl, DIE_VERTEX, DIE_FRAGMENT);
-    shadow = makeProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT);
-  } catch (err) { console.warn(err); return null; }
-  const shadowMesh = makeMesh(gl, shadow, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), [['aAt', 2]]);
-
-  const sharper = gl.getExtension('EXT_texture_filter_anisotropic');
+  let die: WebGLProgram, shadow: WebGLProgram, shadowMesh: WebGLVertexArrayObject;
+  let sharper: EXT_texture_filter_anisotropic | null = null;
   /** The numbers' picture on the graphics chip, with smaller copies so far-away numbers stay smooth. */
   const makeNumbers = (shape: Shape, angular: boolean) => {
     const picture = gl.createTexture();
@@ -502,9 +502,24 @@ export async function makeDieView(table: HTMLElement): Promise<DieView | null> {
     }
     return kind;
   };
-  gl.enable(gl.CULL_FACE); // (only the faces turned to us; a die hides its own back)
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  /** Puts everything on the graphics chip that is needed before the first picture: at the start, and again each time the chip was taken away. (The kinds of dice follow when they are drawn.) */
+  const setUp = () => {
+    if (gl.isContextLost()) return; // (taken away already: this runs again when it's back)
+    kinds.clear();
+    die = makeProgram(gl, DIE_VERTEX, DIE_FRAGMENT);
+    shadow = makeProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT);
+    shadowMesh = makeMesh(gl, shadow, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), [['aAt', 2]]);
+    sharper = gl.getExtension('EXT_texture_filter_anisotropic');
+    gl.enable(gl.CULL_FACE); // (only the faces turned to us; a die hides its own back)
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  };
+  try { setUp(); } catch (err) { console.warn(err); return null; }
+  // (A browser only gives the chip back to a page that says, with preventDefault, that it can handle that.)
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => {
+    try { setUp(); redraw(); } catch (err) { console.warn(err); }
+  });
   table.append(canvas);
 
   /** How big the table is now, as width / height, and how far away the camera stands. */
@@ -532,6 +547,7 @@ export async function makeDieView(table: HTMLElement): Promise<DieView | null> {
     },
     /** One picture: every die's shadow on the table first, then the dice over them. */
     draw(dice) {
+      if (gl.isContextLost()) return; // (the roll itself just goes on)
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);

@@ -11,7 +11,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 
 | To | Do this |
 | --- | --- |
-| Roll | Tap a die, or press D, space or Enter |
+| Roll | Tap a die (or "Tap to roll" when the page opens), or press D, space or Enter |
 | Throw one die yourself | Drag it, swing, and let go |
 | Drop one die | Drag it, hold still, and let go |
 | Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first |
@@ -47,7 +47,7 @@ A roll goes through the files in this order:
 1. `src/main.ts` starts the page and hears the key press.
 2. `src/table.ts` is the middle of it all. It asks for a roll of each chosen die, plays it back, shows the result card, and handles grabbing.
 3. `src/physics.ts` works out the whole roll before anything is drawn: where the die is at every moment, when it hits the table, and which number ends on top. A slow device therefore skips pictures but never changes a result.
-4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list.
+4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
 5. `src/sound.ts` makes a click for every hit. There are no sound files.
 
 | File | What it's for |
