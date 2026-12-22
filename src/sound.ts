@@ -4,6 +4,10 @@
 // hitting each other sound higher, and without the thump.
 import type { Impact } from './physics.js';
 
+/** The hits of the next so many seconds are made ready, and that is looked at again every so many milliseconds. */
+const AHEAD = 0.5;
+const AGAIN = 150;
+
 /** The sounds of the dice. */
 export interface DiceSound {
   /** Gets sound ready; call it right in the click or key press (browsers only allow sound then). Says whether sound works, after at most a fifth of a second. */
@@ -70,7 +74,10 @@ export function makeDiceSound(): DiceSound {
         return (ctx.state as AudioContextState) === 'running';
       } catch { return false; } // no Web Audio here: a silent roll
     },
-    /** Plans every hit on the sound clock at once, so they stay in step with the picture. */
+    /**
+     * Plans the hits on the sound clock, so they stay in step with the picture. Six dice make up to a hundred hits of a dozen
+     * parts each. All at once, that would hold up the start of the roll, so only the next few are made, and the rest on the way.
+     */
     play(impacts, from, volume) {
       if (!ctx || volume <= 0) return () => {};
       const c = ctx;
@@ -78,9 +85,20 @@ export function makeDiceSound(): DiceSound {
       master.gain.value = 0.9 * volume;
       master.connect(ctx.destination);
       const start = ctx.currentTime + 0.01;
-      for (const h of impacts) if (h.t >= from) hit(ctx, master, start + h.t - from, h);
+      const left = impacts.filter((h) => h.t >= from).sort((a, b) => a.t - b.t);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      /** Makes the hits that are up next. (Ones that are over already are left out: the page was held up, or in the background.) */
+      const plan = () => {
+        while (left.length && start + left[0]!.t - from < c.currentTime + AHEAD) {
+          const h = left.shift()!;
+          const at = start + h.t - from;
+          if (at > c.currentTime - 0.05) hit(c, master, Math.max(at, c.currentTime), h);
+        }
+        if (left.length) timer = setTimeout(plan, AGAIN);
+      };
+      plan();
       // (Quickly but not at once, which would click.)
-      return () => master.gain.setTargetAtTime(0, c.currentTime, 0.01);
+      return () => { clearTimeout(timer); master.gain.setTargetAtTime(0, c.currentTime, 0.01); };
     },
   };
 }

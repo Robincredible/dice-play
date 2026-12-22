@@ -98,8 +98,10 @@ export interface DieShot { type: DieType; position: Vec3; rotation: Quat; design
 export interface DieView {
   /** Measures the table (call before drawing when its size may have changed). */
   resize(): void;
-  /** Draws all these dice (none = an empty canvas). `still`: nothing moves any more, so this one picture may take longer and is made as sharp as the screen can show. */
-  draw(dice: DieShot[], still?: boolean): void;
+  /** Gets everything ready to draw this die: its shape and the picture with its numbers. That takes a moment the first time, so do it before the die starts to move. True when there was something to do. */
+  prepare(type: DieType, design: DieDesign): boolean;
+  /** Draws all these dice (none = an empty canvas). `still`: nothing moves any more, so this one picture may take longer and is made as sharp as the screen can show. `level`: how light to draw moving dice (see MOVING). */
+  draw(dice: DieShot[], still?: boolean, level?: number): void;
   /** Whether any of a die would be in the picture at a place of its path. */
   inView(position: Vec3, spot: Spot): boolean;
   /** The place at this height over the table that is seen at a point of the screen (-1 to 1, right and up), for a die drawn with the spot in the middle (0, 0). */
@@ -118,13 +120,13 @@ const TILT = (60 * Math.PI) / 180; // it looks down on the table by 60 degrees, 
 export const TO_CAMERA: Vec3 = [0, Math.sin(TILT), Math.cos(TILT)];
 export const PICTURE_UP: Vec3 = [0, Math.cos(TILT), -Math.sin(TILT)];
 const CELL = 816; // the numbers' picture: 20 squares of 816 pixels, 5 across and 4 down (as big as fits in 4096 pixels, the most that some phones can take)
-// How many steps the light takes through the resin. While dice move, few are enough and keep it smooth. Lying still, the
-// steps have to be smaller than the thinnest flake, or its edge turns into loose dots.
-const STEPS_MOVING = 26;
+// How moving dice are drawn, from the finest to the lightest (smooth.ts picks one): how many steps the light takes through
+// the resin, and how many pixels the picture gets per page pixel, at most. Few steps are enough while dice move.
+const MOVING = [{ steps: 26, dense: 2 }, { steps: 20, dense: 1.5 }, { steps: 16, dense: 1 }] as const;
+// The same for dice that lie still, on every device. The steps have to be smaller than the thinnest flake, or its edge
+// turns into loose dots. New phones have 3 pixels per page pixel, but they are only all used when the whole picture stays
+// under this many pixels, so it's for phones and not for a big, zoomed-in window.
 const STEPS_STILL = 96;
-// How many pixels the picture gets per page pixel, at most: moving, and lying still (new phones have 3). The last one only
-// when the whole picture stays under this many pixels, so it's for phones and not for a big, zoomed-in window.
-const DENSE_MOVING = 2;
 const DENSE_STILL = 3;
 const MOST_PIXELS = 6e6;
 // The light comes from the left and a bit from behind: how far a shadow moves to the right and to the viewer for each step up.
@@ -162,7 +164,7 @@ in vec3 vPos; in float vEdge; in vec2 vUv; flat in vec3 vNormal; flat in float v
 uniform mat3 uTurn; uniform vec3 uPos; uniform sampler2D uNumbers; uniform vec2 uWon; // (the number that came up, how lit it is)
 uniform int uResin; uniform vec3 uBlend[3]; uniform vec4 uThick, uFlow, uGlitter; // (see Blend: thickness and gaps; scale, curl, layers, seed; colour and amount)
 uniform vec4 uInk; uniform vec3 uAccent; uniform float uSolid; // (uInk.w: 1 = metal)
-uniform int uSteps; // (see STEPS_MOVING)
+uniform int uSteps; // (see MOVING)
 uniform vec4 uTip; // (a D4: the point that is up counts, not a face)
 uniform vec3 uFaces[20]; uniform vec3 uUps[20]; // every face: the way it faces, and the number's top
 uniform vec3 uShape; // how many faces, how far they are from the middle, and how big a face is in the numbers' picture
@@ -275,7 +277,8 @@ void main() {
   float stride = out1 / float(uSteps);
   // (Each pixel starts a little deeper or less deep, or the steps show as rings on the flakes. Big steps: not as much, or that shows as grain.)
   float spread = uSteps > 50 ? 1. : .5;
-  for (int i = 0; i < uSteps; i++) {
+  // (It stops when nothing deeper can be seen: milky dice are done early.)
+  for (int i = 0; i < uSteps && clear > .004; i++) {
     vec3 p = vPos + ray * stride * (float(i) + mix(.5, grain, spread));
     vec4 m = medium(p);
     float blocks = 1. - exp(-m.w * stride);
@@ -332,6 +335,8 @@ uniform vec2 uSoft; // how wide the soft border is close to the die, and at the 
 uniform vec2 uDark; // how dark the outline is, and the foot of the die
 uniform vec3 uAccent; uniform float uSolid; out vec4 color;
 void main() {
+  // (The corners of the square are empty: it all fades out in a circle.)
+  if (dot(vCorner, vCorner) >= 1.) { color = vec4(0.); return; }
   // How far outside the outline this point is (inside: less than 0). Two sides that are about as near are blended, so corners are round.
   float most = -9.;
   for (int i = 0; i < uCount; i++) most = max(most, dot(uEdges[i].xy, vAt) - uEdges[i].z);
@@ -576,7 +581,9 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   if (!gl) return null;
   // The numbers' font has to be there before they are drawn. (Not longer than this: without a connection it may never come.)
   try { await Promise.race([document.fonts.load('500 80px Lexend', '0123456789'), new Promise((r) => setTimeout(r, 3000))]); } catch {}
-  let die: WebGLProgram, shadow: WebGLProgram, shadowMesh: WebGLVertexArrayObject;
+  /** A shader program, and where each of its inputs is (asked once, because every picture needs all of them for every die). */
+  interface Program { program: WebGLProgram; places: Map<string, WebGLUniformLocation | null> }
+  let die: Program, shadow: Program, shadowMesh: WebGLVertexArrayObject;
   let sharper: EXT_texture_filter_anisotropic | null = null;
   /** The numbers' picture on the graphics chip, with smaller copies so far-away numbers stay smooth. */
   const makeNumbers = (shape: Shape, angular: boolean) => {
@@ -591,8 +598,8 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
     if (sharper) gl.texParameteri(gl.TEXTURE_2D, sharper.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, gl.getParameter(sharper.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     return picture;
   };
-  /** What the graphics chip needs for one kind of die, made the first time it's drawn. */
-  interface Kind { shape: Shape; mesh: WebGLVertexArrayObject; count: number; plain?: WebGLTexture; angular?: WebGLTexture }
+  /** What the graphics chip needs for one kind of die, made the first time it's needed. `ways` and `ups` are the directions of its faces and their numbers. */
+  interface Kind { shape: Shape; ways: number[]; ups: number[]; scale: number; mesh: WebGLVertexArrayObject; count: number; plain?: WebGLTexture; angular?: WebGLTexture }
   const kinds = new Map<DieType, Kind>();
   /** Gets (or makes) a kind of die. */
   const kindOf = (type: DieType): Kind => {
@@ -600,18 +607,21 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
     if (!kind) {
       const shape = shapeOf(type);
       const data = dieTriangles(shape);
-      kind = { shape, count: data.length / 10, mesh: makeMesh(gl, die, data, [['aPos', 3], ['aNormal', 3], ['aEdge', 1], ['aUv', 2], ['aNumber', 1]]) };
+      const [ways, ups] = [shape.faces.flatMap((f) => f.normal), shape.faces.flatMap((f) => f.up)];
+      kind = { shape, ways, ups, scale: faceScale(shape), count: data.length / 10, mesh: makeMesh(gl, die.program, data, [['aPos', 3], ['aNormal', 3], ['aEdge', 1], ['aUv', 2], ['aNumber', 1]]) };
       kinds.set(type, kind);
     }
     return kind;
   };
+  /** The picture with the numbers of a kind of die, in the font of this look. */
+  const numbersOf = (kind: Kind, design: DieDesign) => (kind[design.angular ? 'angular' : 'plain'] ||= makeNumbers(kind.shape, Boolean(design.angular)));
   /** Puts everything on the graphics chip that is needed before the first picture: at the start, and again each time the chip was taken away. (The kinds of dice follow when they are drawn.) */
   const setUp = () => {
     if (gl.isContextLost()) return; // (taken away already: this runs again when it's back)
     kinds.clear();
-    die = makeProgram(gl, DIE_VERTEX, DIE_FRAGMENT);
-    shadow = makeProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT);
-    shadowMesh = makeMesh(gl, shadow, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), [['aAt', 2]]);
+    die = { program: makeProgram(gl, DIE_VERTEX, DIE_FRAGMENT), places: new Map() };
+    shadow = { program: makeProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT), places: new Map() };
+    shadowMesh = makeMesh(gl, shadow.program, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), [['aAt', 2]]);
     sharper = gl.getExtension('EXT_texture_filter_anisotropic');
     gl.enable(gl.CULL_FACE); // (only the faces turned to us; a die hides its own back)
     gl.enable(gl.BLEND);
@@ -638,11 +648,11 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   };
 
   /** Gives the canvas as many pixels as the picture needs. (Another size empties it, so this is only done right before drawing.) */
-  const fitCanvas = (still: boolean) => {
+  const fitCanvas = (still: boolean, moving: number) => {
     const [w, h] = [table.clientWidth || 1, table.clientHeight || 1];
     const screen = window.devicePixelRatio || 1;
     const sharpest = Math.min(DENSE_STILL, screen);
-    const dense = still && w * h * sharpest ** 2 <= MOST_PIXELS ? sharpest : Math.min(DENSE_MOVING, screen);
+    const dense = still && w * h * sharpest ** 2 <= MOST_PIXELS ? sharpest : Math.min(moving, screen);
     const [cw, ch] = [Math.round(w * dense), Math.round(h * dense)];
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   };
@@ -655,21 +665,33 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
       wide = w / h;
       far = h / Math.max(88, Math.min(220, Math.min(w, h) * 0.21)) / LENS;
     },
+    /** Makes what isn't there yet. (Drawing would do the same, but then it's late for the picture.) */
+    prepare(type, design) {
+      if (gl.isContextLost()) return false;
+      const had = kinds.get(type)?.[design.angular ? 'angular' : 'plain'];
+      if (!had) numbersOf(kindOf(type), design);
+      return !had;
+    },
     /** One picture: every die's shadow on the table first, then the dice over them. */
-    draw(dice, still = false) {
+    draw(dice, still = false, level = 0) {
       if (gl.isContextLost()) return; // (the roll itself just goes on)
-      fitCanvas(still);
+      const { steps, dense } = MOVING[level]!;
+      fitCanvas(still, dense);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      for (const program of [shadow, die]) {
+      for (const { program, places } of [shadow, die]) {
         gl.useProgram(program);
         /** Where a shader input is in this program. */
-        const at = (name: string) => gl.getUniformLocation(program, name);
+        const at = (name: string) => {
+          let place = places.get(name);
+          if (place === undefined) places.set(name, place = gl.getUniformLocation(program, name));
+          return place;
+        };
         for (const d of dice) {
           gl.uniform4fv(at('uCam'), camera(d.spot));
           gl.uniform1f(at('uSolid'), d.solid);
-          if (program === shadow) {
+          if (program === shadow.program) {
             // (The light that falls through the die onto the table has the resin's colour.)
             gl.uniform3fv(at('uAccent'), d.design.glow);
             gl.disable(gl.CULL_FACE);
@@ -692,15 +714,14 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
           gl.enable(gl.CULL_FACE);
           const kind = kindOf(d.type);
           const { shape } = kind;
-          const font = d.design.angular ? 'angular' : 'plain';
-          gl.bindTexture(gl.TEXTURE_2D, kind[font] ||= makeNumbers(shape, Boolean(d.design.angular)));
+          gl.bindTexture(gl.TEXTURE_2D, numbersOf(kind, d.design));
           gl.bindVertexArray(kind.mesh);
-          gl.uniform3fv(at('uFaces'), shape.faces.flatMap((f) => f.normal));
-          gl.uniform3fv(at('uUps'), shape.faces.flatMap((f) => f.up));
-          gl.uniform3f(at('uShape'), shape.faces.length, shape.rest, faceScale(shape));
+          gl.uniform3fv(at('uFaces'), kind.ways);
+          gl.uniform3fv(at('uUps'), kind.ups);
+          gl.uniform3f(at('uShape'), shape.faces.length, shape.rest, kind.scale);
           const tip = d.type === 'd4' ? shape.sides.find((f) => f.number === d.won) : null;
           gl.uniform4f(at('uTip'), ...(tip?.normal || [0, 0, 0]), tip ? 1 : 0);
-          gl.uniform1i(at('uSteps'), still ? STEPS_STILL : STEPS_MOVING);
+          gl.uniform1i(at('uSteps'), still ? STEPS_STILL : steps);
           gl.uniform1i(at('uResin'), d.design.resin);
           const b = d.design.blend;
           if (b) {
