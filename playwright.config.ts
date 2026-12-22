@@ -16,7 +16,9 @@ export default defineConfig({
     actionTimeout: 30_000, // (how long to look for a button before giving up)
     baseURL: `http://localhost:${PORT}`,
     browserName: 'chromium',
-    // (The computers that run this on GitHub have no graphics chip: this lets the processor draw the dice.)
+    // The computers that run this on GitHub have no graphics chip. So the processor draws the dice, and only a
+    // quarter as many pixels across: at full sharpness one picture of dice up close can take over half a minute.
+    deviceScaleFactor: 0.25,
     launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },
   projects: [
