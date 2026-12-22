@@ -6,13 +6,14 @@ import { cross, dot, rotate, shapeOf, type DieType, type Quat, type Shape, type 
 import { sideText } from './diceset.js';
 
 /**
- * The recipe of a resin made of three swirled colours (resin 0): the colours, how thickly each one
+ * The recipe of a resin made of three colours (0: swirled, 6 and 7: a clear one with clouds of the others, 8: a pale
+ * one with the others glowing deeper in; medium() in the shader has them all): the colours, how thickly each one
  * blocks the light (about 1 is see-through, 9 is milky), and how much of the die stays clear.
  */
 export interface Blend {
   colors: [Vec3, Vec3, Vec3];
   thick: Vec3;
-  /** 0: colour everywhere, 1: swirls with clear resin between them. */
+  /** 0: colour everywhere, 1: swirls with clear resin between them. (With clouds: more is fewer clouds, about 0.4 to 0.5.) */
   gaps: number;
   /** How small the swirls are, and how much they curl. */
   scale: number;
@@ -21,7 +22,7 @@ export interface Blend {
   layers: number;
   /** Another number gives other swirls. */
   seed: number;
-  /** The glitter's colour, and how much there is (0 to 1). */
+  /** The glitter's colour, and how much there is (0 to 1). (Resin 6 has chips instead, some of them in this colour.) */
   glitter: Vec3;
   glittery: number;
 }
@@ -30,7 +31,7 @@ export interface Blend {
 export interface DieDesign {
   id: string;
   name: string;
-  /** 0 is made after `blend`; the others have their own piece of the shader. */
+  /** 0, 6, 7 and 8 are made after `blend`; the others have their own piece of the shader. */
   resin: number;
   blend?: Blend;
   /** The numbers' colour, whether they shine like metal, and whether they are cut in straight lines. */
@@ -85,6 +86,14 @@ export const DESIGNS: DieDesign[] = [
     blend: { colors: [[0.62, 0.86, 0.04], [0.05, 0.42, 0.1], [0.02, 0.26, 0.52]], thick: [1.3, 3, 4.5], gaps: 0.35, scale: 1.8, curl: 2.4, layers: 0, seed: 4.2, glitter: WHITE, glittery: 0 } },
   { id: 'mystic', name: 'Mystic', resin: 0, ink: GOLD, metal: true, accent: [1, 0.8, 0.4], glow: [0.45, 0.3, 1], text: '#8cc4ff',
     blend: { colors: [[0.1, 0.52, 0.84], [0.22, 0.2, 0.7], [0.45, 0.05, 0.55]], thick: [9, 9, 9], gaps: 0, scale: 1.1, curl: 2.6, layers: 0.2, seed: 6, glitter: [0.75, 0.75, 1], glittery: 0.12 } },
+  { id: 'reef', name: 'Reef', resin: 6, ink: WHITE, metal: false, accent: [0.5, 1, 0.9], glow: [0.05, 0.7, 0.75], text: '#4fdccb',
+    blend: { colors: [[0.4, 0.94, 1], [0, 0.78, 0.7], [0.02, 0.45, 1]], thick: [0.5, 4.5, 3.6], gaps: 0.46, scale: 1.5, curl: 2, layers: 0, seed: 3.1, glitter: [0.95, 0.05, 0.04], glittery: 0.24 } },
+  { id: 'pixie', name: 'Pixie', resin: 8, ink: GOLD, metal: true, accent: [1, 0.8, 0.4], glow: [0.5, 0.3, 1], text: '#c3a2ff',
+    blend: { colors: [[0.86, 0.6, 0.95], [0.16, 0.14, 1], [0.4, 0.17, 0.95]], thick: [0.75, 4.5, 3], gaps: 0, scale: 1.8, curl: 0.9, layers: 0, seed: 2.4, glitter: [0.5, 0.66, 1.5], glittery: 1 } },
+  { id: 'blossom', name: 'Blossom', resin: 7, ink: GOLD, metal: true, accent: [1, 0.8, 0.45], glow: [1, 0.35, 0.75], text: '#ff9bdc',
+    blend: { colors: [[1, 0.66, 0.86], [0.98, 0.36, 0.7], [0.88, 0.06, 0.7]], thick: [0.35, 2.4, 5], gaps: 0.46, scale: 1.7, curl: 2.4, layers: 0, seed: 5.1, glitter: [1.3, 1.05, 1.2], glittery: 0.7 } },
+  { id: 'stardust', name: 'Stardust', resin: 8, ink: GOLD, metal: true, accent: [1, 0.82, 0.4], glow: [0.1, 0.5, 1], text: '#66bdff',
+    blend: { colors: [[0.16, 0.66, 0.92], [0.02, 0.2, 0.9], [0.02, 0.56, 0.56]], thick: [0.7, 3.2, 1.8], gaps: 0, scale: 1.7, curl: 0.9, layers: 0, seed: 7.2, glitter: [1.3, 1.12, 0.8], glittery: 0.8 } },
 ];
 /** The design with this id (the first one when there is none). */
 export const designById = (id: string | null | undefined): DieDesign => DESIGNS.find((d) => d.id === id) || DESIGNS[0]!;
@@ -231,6 +240,24 @@ vec4 medium(vec3 p) {
     vec3 c = mix(vec3(.20, .02, .72), vec3(.66, .03, .86), smoothstep(.38, .62, streak));
     return vec4(mix(c, mix(vec3(.50, .14, .78), vec3(1.3, .95, 1.35), bubble), core), mix(.95, 5., core));
   }
+  if (uResin == 6 || uResin == 7) { // Clouds of two colours drifting in clear resin (the blend's first colour is the clear part's)
+    vec3 o = p + uFlow.w;
+    vec3 w = o + (vec3(noise(o * 1.7), noise(o * 1.7 + 7.), noise(o * 1.7 + 15.)) - .5) * uFlow.y;
+    float k = noise(w * uFlow.x) * .68 + noise(w * uFlow.x * 2.3 + 4.) * .32;
+    float cloud = smoothstep(uThick.w, uThick.w + .24, k), other = smoothstep(.36, .62, noise(w * uFlow.x * .7 + 20.));
+    vec4 m = vec4(mix(uBlend[0], mix(uBlend[1], uBlend[2], other), cloud), mix(uThick.x, mix(uThick.y, uThick.z, other), cloud));
+    if (uResin == 6) { // (with little chips in it: dark ones, and some in the glitter's colour)
+      vec2 f = bits(p, 3.6, uGlitter.w, vec3(.31, .17, .10)), g = bits(p + 3., 7.5, uGlitter.w * .6, vec3(.34, .22, .16));
+      if (g.x > f.x) f = g;
+      m = mix(m, vec4(f.y < .52 ? vec3(.02, .05, .15) : uGlitter.rgb, 30.), f.x);
+    }
+    return m;
+  }
+  if (uResin == 8) { // Shimmer: pale at the outside, with a glow of the second and third colour deeper in
+    float deep = length(p) / uShape.y + (noise(p * uFlow.x + uFlow.w) - .5) * uFlow.y;
+    float core = smoothstep(1.04, .45, deep), other = smoothstep(.46, .68, noise(p * uFlow.x * 1.3 + uFlow.w + 9.));
+    return vec4(mix(uBlend[0], mix(uBlend[1], uBlend[2], other), core), mix(uThick.x, mix(uThick.y, uThick.z, other), core));
+  }
   if (uResin == 0) { // Three colours swirled together (or in layers), after the design's own recipe
     vec3 o = p + uFlow.w;
     vec3 w = o + (vec3(noise(o * 1.9), noise(o * 1.9 + 7.), noise(o * 1.9 + 15.)) - .5) * uFlow.y;
@@ -247,6 +274,28 @@ vec4 medium(vec3 p) {
   vec3 c = mix(vec3(1., .66, .04), vec3(.97, .27, .03), smoothstep(.32, .52, s));
   c = mix(c, vec3(.62, .02, .03), smoothstep(.52, .72, s));
   return vec4(c, mix(.45, 3.6, smoothstep(.34, .64, k)) + 4.5 * smoothstep(.55, .75, s));
+}
+// Very fine glitter in four thin layers under a face, each deeper than the last. Every speck is a tiny mirror that lies
+// its own way, so it flashes when the die turns. (medium() can't do this: its steps are bigger than these specks.)
+// A speck smaller than a pixel would flicker, so it's drawn as big as one but paler. (pixel: how much of the die that is.)
+float sparkle(vec3 ray, float end, float pixel) {
+  vec3 side = normalize(cross(vNormal, abs(vNormal.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), along = cross(vNormal, side);
+  float sum = 0.;
+  for (int i = 0; i < 4; i++) {
+    float layer = float(i), t = (.03 + .11 * layer) / max(.2, -dot(ray, vNormal));
+    if (t > end) break;
+    vec3 p = vPos + ray * t;
+    float many = 28. + layer * 6., a = .5 + layer * 1.1; // (each layer is turned, or the specks stand in rows)
+    vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * vec2(dot(p, side), dot(p, along)) * many;
+    vec3 own = vec3(floor(q), layer * 9. + floor(dot(vNormal, vec3(31., 57., 83.))));
+    float r = hash(own + 5.3);
+    if (r > .62) continue;
+    float size = .05 + .20 * pow(r / .62, 3.), seen = max(size, min(.24, pixel * many * .8));
+    vec2 d = fract(q) - .5 - (vec2(hash(own + 13.1), hash(own + 27.7)) - .5) * (1. - 2. * seen);
+    float flash = pow(.5 + .5 * sin(hash(own + 41.9) * 40. + dot(uTurn * ray, vec3(23., 17., 29.)) * (1. + r)), 5.);
+    sum += smoothstep(seen, seen * .4, length(d)) * (size * size) / (seen * seen) * (.3 + 2.2 * flash) * (1. - .16 * layer);
+  }
+  return sum;
 }
 void main() {
   // Round the edges off: near an edge the surface bends toward the next face, so edges catch light.
@@ -291,12 +340,19 @@ void main() {
   float n0 = float(back);
   float far = texture(uNumbers, (vec2(mod(n0, 5.), floor(n0 / 5.)) + at) / vec2(5., 4.), 1.).a;
   vec3 behind = room(uTurn * reflect(ray, -f)) * .30 + vec3(.40) * smoothstep(.04, .0, out2 - out1);
-  // (In Tide's clear resin the white lamp would show as a gray patch: there the shine is blue, and the edges at the back are icy.)
+  // (Clear resin would show the white lamp as a gray patch: there the shine at the back gets a colour, Tide's is blue with icy edges, the others' is that of their clear part.)
   // (An edge thinner than a pixel is drawn wider and fainter, or it turns into dots.)
-  float gap = out2 - out1, thin = fwidth(gap);
-  if (uResin == 2) behind = room(uTurn * reflect(ray, -f)) * vec3(.06, .19, .29) + vec3(.50, .85, .95) * smoothstep(.05 + thin, .0, gap) * .05 / (.05 + thin);
+  float gap = out2 - out1, thin = fwidth(gap), edge = smoothstep(.05 + thin, .0, gap) * .05 / (.05 + thin);
+  if (uResin == 2) behind = room(uTurn * reflect(ray, -f)) * vec3(.06, .19, .29) + vec3(.50, .85, .95) * edge;
+  if (uResin > 5) behind = uBlend[0] * (dot(room(uTurn * reflect(ray, -f)), vec3(.11)) + .5 * edge);
   c += clear * mix(behind, uInk.rgb * .7, far * .8);
   clear *= 1. - far * .7 - .10;
+  if (uResin > 6) {
+    vec3 wide = fwidth(vPos);
+    float s = sparkle(ray, out1, max(wide.x, max(wide.y, wide.z))) * uGlitter.w;
+    c = mix(c, uGlitter.rgb, min(1., s));
+    clear *= 1. - min(1., s);
+  }
   c *= 1. - .16 * won * (1. - around);
 
   // The number, pressed into the face (its rim is lit on one side and dark on the other).
@@ -313,8 +369,11 @@ void main() {
   gloss += line * mix(vec3(.20), uAccent, won) * (.8 + won);
   c += gloss;
   c = c / (1. + max(c - .75, 0.) * .55); // very bright spots roll off softly
-  float cover = max(1. - clear, ink);
-  color = vec4(pow(c, vec3(.88)), clamp(cover + dot(gloss, vec3(.33)) + won * around * .3, 0., 1.)) * uSolid;
+  c = pow(c, vec3(.88));
+  float cover = clamp(max(1. - clear, ink) + dot(gloss, vec3(.33)) + won * around * .3, 0., 1.);
+  // (A colour can't be brighter than it is solid: the browser cuts off what is over, and a light pink on clear resin turns gray.)
+  if (uResin > 5) cover = clamp(max(cover, max(c.r, max(c.g, c.b))), 0., 1.);
+  color = vec4(c, cover) * uSolid;
 }`;
 
 // A shadow lies on a flat piece of space: the table, or (for a die held up close) a piece just behind the die. Its
