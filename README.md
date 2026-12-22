@@ -1,5 +1,7 @@
 # Dice Play
 
+**[Roll the dice](https://robincredible.github.io/dice-play/)**
+
 A web page with 3D dice to roll, grab and throw. There is no server and no framework: it is plain TypeScript, compiled to a handful of files that any website host can serve.
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
