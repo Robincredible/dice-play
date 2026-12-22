@@ -1,0 +1,19 @@
+{
+  "name": "dice-play",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A web page with 3D dice to roll, grab and throw.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "tsc && node scripts/serve.mjs",
+    "test": "tsc -p tsconfig.test.json && node --test test/*.test.ts && node scripts/check-comments.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^6.0.3"
+  }
+}

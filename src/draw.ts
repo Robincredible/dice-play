@@ -1,0 +1,622 @@
+// Draws the dice with WebGL (the browser's way to use the graphics chip), on a see-through canvas
+// over the background. No 3D library: there are dice and their shadows, so two small shader programs
+// do it. What's inside the resin (swirls, flakes, glitter, bubbles) is worked out per pixel, by
+// following the light into the die. DESIGNS lists the looks to pick from.
+import { cross, dot, rotate, shapeOf, type DieType, type Quat, type Shape, type Vec3, type Wall } from './physics.js';
+import { sideText } from './diceset.js';
+
+/**
+ * The recipe of a resin made of three swirled colours (resin 0): the colours, how thickly each one
+ * blocks the light (about 1 is see-through, 9 is milky), and how much of the die stays clear.
+ */
+export interface Blend {
+  colors: [Vec3, Vec3, Vec3];
+  thick: Vec3;
+  /** 0: colour everywhere, 1: swirls with clear resin between them. */
+  gaps: number;
+  /** How small the swirls are, and how much they curl. */
+  scale: number;
+  curl: number;
+  /** 0: the colours swirl, 1: they lie in layers, the first one on top. */
+  layers: number;
+  /** Another number gives other swirls. */
+  seed: number;
+  /** The glitter's colour, and how much there is (0 to 1). */
+  glitter: Vec3;
+  glittery: number;
+}
+
+/** One look of the die: its resin (a number the shader knows, see medium()), and its colours (red, green, blue, 0 to 1). */
+export interface DieDesign {
+  id: string;
+  name: string;
+  /** 0 is made after `blend`; the others have their own piece of the shader. */
+  resin: number;
+  blend?: Blend;
+  /** The numbers' colour, whether they shine like metal, and whether they are cut in straight lines. */
+  ink: Vec3;
+  metal: boolean;
+  angular?: boolean;
+  /** What lights up around the number that came up. */
+  accent: Vec3;
+  /** The light it throws on the table. */
+  glow: Vec3;
+  /** The number in the result's card (a CSS colour). */
+  text: string;
+}
+
+const WHITE: Vec3 = [1, 1, 1];
+const BLACK: Vec3 = [0.015, 0.015, 0.03];
+const GOLD: Vec3 = [1, 0.66, 0.16];
+
+/**
+ * The looks to pick from. (Which one everybody starts with: myDesign() in table.ts.) Each has small
+ * pictures in site/dice, so run scripts/make-pictures.mjs after adding or changing one.
+ */
+export const DESIGNS: DieDesign[] = [
+  { id: 'nebula', name: 'Nebula', resin: 0, ink: [0.86, 0.3, 0.13], metal: true, accent: [1, 0.55, 0.3], glow: [0.4, 0.3, 0.95], text: '#ff9d75',
+    blend: { colors: [[0.3, 0.1, 0.75], [0.42, 0.24, 0.82], [0.04, 0.6, 0.62]], thick: [5, 3.5, 5], gaps: 0.97, scale: 1.6, curl: 2.2, layers: 0, seed: 3.3, glitter: [1, 0.8, 0.4], glittery: 0.25 } },
+  { id: 'confetti', name: 'Confetti', resin: 1, ink: WHITE, metal: false, accent: [1, 0.85, 0.45], glow: [1, 0.45, 0.25], text: '#ffc061' },
+  { id: 'tide', name: 'Tide', resin: 2, ink: [0.36, 0.2, 0.78], metal: false, accent: [0.62, 0.45, 1], glow: [0.15, 0.75, 1], text: '#6fdcf5' },
+  { id: 'lagoon', name: 'Lagoon', resin: 3, ink: [1, 0.72, 0.22], metal: true, accent: [1, 0.8, 0.35], glow: [0.1, 0.8, 0.75], text: '#ffcf6b' },
+  { id: 'ember', name: 'Ember', resin: 4, ink: WHITE, metal: false, accent: [1, 0.72, 0.3], glow: [1, 0.32, 0.08], text: '#ff9d4d' },
+  { id: 'sherbet', name: 'Sherbet', resin: 0, ink: BLACK, metal: false, accent: [1, 0.9, 0.5], glow: [0.95, 0.6, 0.5], text: '#f0e05a',
+    blend: { colors: [[0.86, 0.84, 0.1], [0.96, 0.56, 0.42], [0.68, 0.36, 0.76]], thick: [8, 8, 8], gaps: 0, scale: 1.2, curl: 1.2, layers: 0.35, seed: 0, glitter: WHITE, glittery: 0 } },
+  { id: 'dragonfire', name: 'Dragonfire', resin: 0, ink: WHITE, metal: false, accent: [1, 0.6, 0.25], glow: [0.95, 0.22, 0.08], text: '#ff7a4d',
+    blend: { colors: [[1, 0.42, 0.04], [0.86, 0.07, 0.03], [0.01, 0.12, 0.17]], thick: [1.6, 2.4, 8], gaps: 0.3, scale: 1.9, curl: 2.2, layers: 0, seed: 0, glitter: WHITE, glittery: 0 } },
+  { id: 'porcelain', name: 'Porcelain', resin: 0, ink: GOLD, metal: true, accent: [1, 0.8, 0.35], glow: [0.35, 0.45, 1], text: '#a9b8ff',
+    blend: { colors: [[0.78, 0.8, 1], [0.1, 0.24, 0.86], [0.44, 0.2, 0.78]], thick: [8, 7, 7], gaps: 0, scale: 1.3, curl: 1.8, layers: 0, seed: 2, glitter: WHITE, glittery: 0 } },
+  { id: 'oasis', name: 'Oasis', resin: 0, ink: GOLD, metal: true, accent: [1, 0.8, 0.35], glow: [0.2, 0.7, 0.95], text: '#7fd6f2',
+    blend: { colors: [[0.05, 0.5, 0.74], [0.16, 0.66, 0.84], [0.62, 0.46, 0.14]], thick: [5, 4, 5], gaps: 0.95, scale: 1.9, curl: 1.8, layers: 0, seed: 0, glitter: [1, 0.76, 0.3], glittery: 0.45 } },
+  { id: 'sunset', name: 'Sunset', resin: 0, ink: BLACK, metal: false, accent: [1, 0.85, 0.4], glow: [1, 0.4, 0.15], text: '#ff8a5c',
+    blend: { colors: [[1, 0.66, 0.06], [1, 0.36, 0.1], [0.98, 0.2, 0.15]], thick: [8, 8, 8], gaps: 0, scale: 1.1, curl: 1.2, layers: 0, seed: 0, glitter: WHITE, glittery: 0 } },
+  { id: 'mermaid', name: 'Mermaid', resin: 0, ink: WHITE, metal: false, accent: [0.5, 0.95, 0.95], glow: [0.15, 0.55, 0.9], text: '#5fe0dc',
+    blend: { colors: [[0, 0.68, 0.68], [0.03, 0.26, 0.6], [0.26, 0.07, 0.72]], thick: [1.3, 3, 8], gaps: 0, scale: 1.6, curl: 0.8, layers: 0.85, seed: 0, glitter: [0.5, 0.95, 1], glittery: 0.4 } },
+  { id: 'sapphire', name: 'Sapphire', resin: 0, ink: [1, 0.78, 0.16], metal: true, accent: [1, 0.85, 0.4], glow: [0.1, 0.45, 1], text: '#6db4ff',
+    blend: { colors: [[0.04, 0.42, 0.86], [0.03, 0.26, 0.74], [0.06, 0.52, 0.72]], thick: [1.7, 2.2, 1.5], gaps: 0, scale: 1.4, curl: 1, layers: 0, seed: 0, glitter: [0.75, 0.85, 1], glittery: 0.55 } },
+  { id: 'twilight', name: 'Twilight', resin: 0, ink: BLACK, metal: false, accent: [0.75, 0.75, 1], glow: [0.4, 0.4, 1], text: '#b79cff',
+    blend: { colors: [[0.06, 0.5, 0.82], [0.28, 0.3, 0.8], [0.66, 0.34, 0.8]], thick: [8, 8, 8], gaps: 0, scale: 1.1, curl: 1, layers: 0.3, seed: 0, glitter: WHITE, glittery: 0 } },
+  { id: 'phoenix', name: 'Phoenix', resin: 0, ink: WHITE, metal: false, accent: [1, 0.8, 0.3], glow: [1, 0.5, 0.08], text: '#ffb03b',
+    blend: { colors: [[1, 0.76, 0.06], [1, 0.54, 0.04], [0.74, 0.03, 0.03]], thick: [0.9, 0.9, 6], gaps: 0.2, scale: 1.7, curl: 2.4, layers: 0, seed: 0, glitter: WHITE, glittery: 0 } },
+  { id: 'amethyst', name: 'Amethyst', resin: 5, ink: [0.1, 0.72, 0.95], metal: false, angular: true, accent: [0.4, 0.85, 1], glow: [0.6, 0.15, 1], text: '#cf8cff' },
+  { id: 'potion', name: 'Potion', resin: 0, ink: GOLD, metal: true, accent: [1, 0.75, 0.4], glow: [1, 0.2, 0.55], text: '#ff8ac0',
+    blend: { colors: [[0.95, 0.28, 0.58], [0.72, 0.24, 0.72], [0.2, 0.03, 0.2]], thick: [1.4, 1.5, 7], gaps: 0.15, scale: 2.3, curl: 2.8, layers: 0, seed: 1.3, glitter: [1, 0.1, 0.2], glittery: 0.12 } },
+  { id: 'wildwood', name: 'Wildwood', resin: 0, ink: [0.88, 0.92, 0.95], metal: true, accent: [0.8, 1, 0.5], glow: [0.35, 0.85, 0.2], text: '#a5e05a',
+    blend: { colors: [[0.62, 0.86, 0.04], [0.05, 0.42, 0.1], [0.02, 0.26, 0.52]], thick: [1.3, 3, 4.5], gaps: 0.35, scale: 1.8, curl: 2.4, layers: 0, seed: 4.2, glitter: WHITE, glittery: 0 } },
+  { id: 'mystic', name: 'Mystic', resin: 0, ink: GOLD, metal: true, accent: [1, 0.8, 0.4], glow: [0.45, 0.3, 1], text: '#8cc4ff',
+    blend: { colors: [[0.1, 0.52, 0.84], [0.22, 0.2, 0.7], [0.45, 0.05, 0.55]], thick: [9, 9, 9], gaps: 0, scale: 1.1, curl: 2.6, layers: 0.2, seed: 6, glitter: [0.75, 0.75, 1], glittery: 0.12 } },
+];
+/** The design with this id (the first one when there is none). */
+export const designById = (id: string | null | undefined): DieDesign => DESIGNS.find((d) => d.id === id) || DESIGNS[0]!;
+
+/** Where on the screen a die stops: how far right and up of the middle (-1 to 1). */
+export interface Spot { x: number; y: number }
+/** One die to draw: which one, where it is, how it's turned, its look, the number that came up and how lit that is (0 to 1), and how solid it is (1, or less while it fades away). */
+export interface DieShot { type: DieType; position: Vec3; rotation: Quat; design: DieDesign; spot: Spot; won: number; light: number; solid: number }
+
+/** The drawing side of the dice. */
+export interface DieView {
+  /** Fits the canvas to the table (call before drawing when the table's size may have changed). */
+  resize(): void;
+  /** Draws all these dice (none = an empty canvas). */
+  draw(dice: DieShot[]): void;
+  /** Whether any of a die would be in the picture at a place of its path. */
+  inView(position: Vec3, spot: Spot): boolean;
+  /** The place at this height over the table that is seen at a point of the screen (-1 to 1, right and up), for a die drawn with the spot in the middle (0, 0). */
+  under(x: number, y: number, height: number): Vec3;
+  /** Where on the table a die is seen, and how big (pixels from the top left; `size` is its width). */
+  onScreen(position: Vec3, spot: Spot): { x: number; y: number; size: number };
+  /** Where a die is held up to the camera so that it's seen this big (pixels) at a point of the screen (-1 to 1; or leave it in the middle and move it with a spot, then it's seen straight from the front). */
+  heldUp(size: number, x?: number, y?: number): Vec3;
+  /** The edges of the picture as walls on the table, so a die thrown by hand stays in view. */
+  walls(): Wall[];
+}
+
+const LENS = Math.tan((28 / 2) * Math.PI / 180); // the camera sees 28 degrees, top to bottom
+const TILT = (60 * Math.PI) / 180; // it looks down on the table by 60 degrees, so the top number is easy to read
+/** From the table to the camera, and what is up in the picture. */
+export const TO_CAMERA: Vec3 = [0, Math.sin(TILT), Math.cos(TILT)];
+export const PICTURE_UP: Vec3 = [0, Math.cos(TILT), -Math.sin(TILT)];
+const CELL = 512; // the numbers' picture: 20 squares of 512 pixels, 5 across and 4 down (sharp enough for dice seen up close)
+
+// Where a point of the table lands on the screen. The camera looks at the spot where the die stops;
+// uCam = [distance, width / height, how far the picture moves right, and up].
+const PROJECT = `
+uniform vec4 uCam;
+const float LENS = ${LENS.toFixed(6)};
+const vec2 TILT = vec2(${Math.cos(TILT).toFixed(6)}, ${Math.sin(TILT).toFixed(6)});
+vec3 eye() { return vec3(0., TILT.y, TILT.x) * uCam.x; }
+vec4 project(vec3 p) {
+  float up = p.y * TILT.x - p.z * TILT.y;
+  float depth = uCam.x - (p.y * TILT.y + p.z * TILT.x);
+  return vec4(p.x / LENS / uCam.y + uCam.z * depth, up / LENS + uCam.w * depth, 0., depth);
+}`;
+
+const DIE_VERTEX = `#version 300 es
+precision highp float;
+in vec3 aPos; in vec3 aNormal; in float aEdge; in vec2 aUv; in float aNumber;
+uniform mat3 uTurn; uniform vec3 uPos;
+out vec3 vPos; out float vEdge; out vec2 vUv; flat out vec3 vNormal; flat out float vNumber;
+${PROJECT}
+void main() {
+  vPos = aPos; vEdge = aEdge; vUv = aUv; vNormal = aNormal; vNumber = aNumber;
+  gl_Position = project(uTurn * aPos + uPos);
+}`;
+
+const DIE_FRAGMENT = `#version 300 es
+precision highp float;
+const vec3 LAYERS = vec3(${shapeOf('d20').sides.find((f) => f.number === 20)!.up.map((n) => n.toFixed(6)).join(', ')}); // (layers lie with a D20's 20 upright)
+in vec3 vPos; in float vEdge; in vec2 vUv; flat in vec3 vNormal; flat in float vNumber;
+uniform mat3 uTurn; uniform vec3 uPos; uniform sampler2D uNumbers; uniform vec2 uWon; // (the number that came up, how lit it is)
+uniform int uResin; uniform vec3 uBlend[3]; uniform vec4 uThick, uFlow, uGlitter; // (see Blend: thickness and gaps; scale, curl, layers, seed; colour and amount)
+uniform vec4 uInk; uniform vec3 uAccent; uniform float uSolid; // (uInk.w: 1 = metal)
+uniform vec4 uTip; // (a D4: the point that is up counts, not a face)
+uniform vec3 uFaces[20]; uniform vec3 uUps[20]; // every face: the way it faces, and the number's top
+uniform vec3 uShape; // how many faces, how far they are from the middle, and how big a face is in the numbers' picture
+out vec4 color;
+${PROJECT}
+// Smooth random values in space, for clouds and swirls.
+float hash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+// The room the die reflects: a big soft lamp above, a cool one behind and a violet one to the side.
+vec3 room(vec3 d) {
+  vec3 c = mix(vec3(.015, .02, .04), vec3(.10, .13, .19), smoothstep(-.3, 1., d.y));
+  c += vec3(1.5, 1.42, 1.3) * smoothstep(.80, .95, dot(d, normalize(vec3(-.45, .8, .35))));
+  c += vec3(.25, .75, .85) * smoothstep(.70, .98, dot(d, normalize(vec3(.75, .35, -.6))));
+  c += vec3(.40, .22, .75) * smoothstep(.72, .98, dot(d, normalize(vec3(-.8, .15, -.5))));
+  return c;
+}
+// Little things floating in the resin: at most one in every small cube of space, somewhere in it.
+// Gives how much of one is here (long and flat for flakes, round for glitter) and its own random number.
+vec2 bits(vec3 p, float many, float share, vec3 shape) {
+  vec3 q = p * many, cell = floor(q);
+  float r = hash(cell + 3.7);
+  if (r > share) return vec2(0.);
+  float own = r / share;
+  vec3 d = fract(q) - .5 - (vec3(hash(cell + 11.), hash(cell + 23.), hash(cell + 37.)) - .5) * .4;
+  float a = own * 40., b = own * 97.; // each one lies its own way
+  d.xy = mat2(cos(a), -sin(a), sin(a), cos(a)) * d.xy;
+  d.yz = mat2(cos(b), -sin(b), sin(b), cos(b)) * d.yz;
+  return vec2(smoothstep(1., .6, length(d / shape)), own);
+}
+// What is at a point inside the die: its colour, and (w) how much it blocks the light.
+vec4 medium(vec3 p) {
+  if (uResin == 1) { // Confetti: clear yellow to pink, with red, pink and silver flakes
+    float h = p.y * .75 + p.x * .35 + (noise(p * 2.) - .5) * .5;
+    vec3 c = mix(mix(vec3(1., .22, .50), vec3(1., .50, .14), smoothstep(-.6, -.05, h)), vec3(1., .80, .10), smoothstep(.0, .6, h));
+    vec2 f = bits(p, 4.2, .60, vec3(.46, .24, .12));
+    vec3 flake = f.y < .5 ? vec3(.86, .06, .16) : f.y < .72 ? vec3(1., .25, .62) : f.y < .88 ? vec3(1., .93, .80) : vec3(1., .62, .05);
+    return vec4(mix(c, flake, f.x), 1.25 + f.x * 22.);
+  }
+  if (uResin == 2) { // Tide: milky blue waves under clear resin
+    float top = -.02 + (noise(vec3(p.x * 2.4, 3., p.z * 2.4)) - .5) * 1.3;
+    float milk = smoothstep(.07, -.07, p.y - top);
+    vec3 c = mix(vec3(.0, .40, .66), vec3(.06, .70, .88), smoothstep(-.9, .3, p.y + noise(p * 3.) * .3));
+    return vec4(mix(vec3(.80, .95, 1.), c, milk), .10 + milk * 7.);
+  }
+  if (uResin == 3) { // Lagoon: clear teal full of gold dust
+    vec2 a = bits(p, 13., .13, vec3(.17)), b = bits(p + 5., 23., .16, vec3(.22));
+    float dust = max(a.x, b.x);
+    vec3 c = mix(vec3(.0, .46, .62), vec3(.03, .70, .66), noise(p * 2.2));
+    vec3 gold = mix(vec3(1., .78, .30), vec3(.75, 1., .70), step(.8, max(a.y, b.y))) * 1.5;
+    return vec4(mix(c, gold, dust), 1.15 + dust * 30.);
+  }
+  if (uResin == 5) { // Amethyst: violet crystal with a ball of bubbles in the middle
+    float core = smoothstep(.56, .46, length(p) * .795 / uShape.y + (noise(p * 5.) - .5) * .22);
+    vec3 q = p * 7.5, cell = floor(q);
+    float r = length(fract(q) - .5 - (vec3(hash(cell), hash(cell + 13.), hash(cell + 29.)) - .5) * .35);
+    float bubble = smoothstep(.16, .36, r) * smoothstep(.50, .38, r);
+    float streak = noise(vec3(p.x * 1.6 + p.y, p.y * 6., p.z * 1.6 - p.y * 2.));
+    vec3 c = mix(vec3(.20, .02, .72), vec3(.66, .03, .86), smoothstep(.38, .62, streak));
+    return vec4(mix(c, mix(vec3(.50, .14, .78), vec3(1.3, .95, 1.35), bubble), core), mix(.95, 5., core));
+  }
+  if (uResin == 0) { // Three colours swirled together (or in layers), after the design's own recipe
+    vec3 o = p + uFlow.w;
+    vec3 w = o + (vec3(noise(o * 1.9), noise(o * 1.9 + 7.), noise(o * 1.9 + 15.)) - .5) * uFlow.y;
+    float s = mix(noise(w * uFlow.x), .5 - dot(p, LAYERS) * .42 + (noise(w * 1.4) - .5) * .35, uFlow.z), k = noise(w * uFlow.x * .8 + 20.);
+    float second = smoothstep(.32, .50, s), third = smoothstep(.50, .68, s);
+    vec3 c = mix(mix(uBlend[0], uBlend[1], second), uBlend[2], third);
+    float thick = mix(mix(uThick.x, uThick.y, second), uThick.z, third) * mix(1., smoothstep(.40, .62, k), uThick.w);
+    float speck = uGlitter.w > 0. ? bits(p, 24., uGlitter.w * .3, vec3(.17)).x : 0.;
+    return vec4(mix(c, uGlitter.rgb * 1.4, speck), .10 + thick + speck * 24.);
+  }
+  // Ember: red, orange and yellow ink swirling in clear resin
+  vec3 w = p + (vec3(noise(p * 1.9), noise(p * 1.9 + 7.), noise(p * 1.9 + 15.)) - .5) * 1.5;
+  float s = noise(w * 2.1), k = noise(w * 1.5 + 20.);
+  vec3 c = mix(vec3(1., .66, .04), vec3(.97, .27, .03), smoothstep(.32, .52, s));
+  c = mix(c, vec3(.62, .02, .03), smoothstep(.52, .72, s));
+  return vec4(c, mix(.45, 3.6, smoothstep(.34, .64, k)) + 4.5 * smoothstep(.55, .75, s));
+}
+void main() {
+  // Round the edges off: near an edge the surface bends toward the next face, so edges catch light.
+  float bend = 1. - smoothstep(0., .041, vEdge);
+  vec3 n = normalize(mix(vNormal, normalize(vPos), bend));
+  vec3 look = normalize(vPos - (eye() - uPos) * uTurn); // (v * matrix turns the other way: into the die's own space)
+  float facing = max(0., -dot(look, n));
+  float won = uWon.y * (uTip.w > .5 ? smoothstep(.0, .12, dot(vPos, uTip.xyz)) : 1. - step(.5, abs(vNumber - uWon.x)));
+  float ink = texture(uNumbers, vUv).a;
+  float rim = texture(uNumbers, vUv + vec2(.0011, -.0016)).a - texture(uNumbers, vUv - vec2(.0011, -.0016)).a;
+  float around = smoothstep(0., .6, texture(uNumbers, vUv, 3.5).a);
+
+  vec3 ray = refract(look, n, 1. / 1.45); // the light bends as it goes into the resin
+  vec3 c = vec3(0.);
+  float clear = 1.; // how much of what is behind still comes through
+  // First: which face does the ray leave through, and how close to an edge?
+  float out1 = 9., out2 = 9.;
+  int back = 0;
+  for (int i = 0; i < 20; i++) {
+    if (float(i) >= uShape.x) break;
+    float d = dot(uFaces[i], ray);
+    if (d < .001) continue;
+    float t = (uShape.y - dot(uFaces[i], vPos)) / d;
+    if (t < out1) { out2 = out1; out1 = t; back = i; } else if (t < out2) out2 = t;
+  }
+  // Then walk through the resin to there. Each bit of it adds its colour and hides what is behind.
+  float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float stride = out1 / 26.;
+  for (int i = 0; i < 26; i++) {
+    vec3 p = vPos + ray * stride * (float(i) + .25 + grain * .5);
+    vec4 m = medium(p);
+    float blocks = 1. - exp(-m.w * stride);
+    c += clear * blocks * m.rgb * (.80 + .32 * (uTurn * p).y);
+    clear *= 1. - blocks;
+  }
+  // The far side, seen through the resin: its number (from behind), its edges and its shine.
+  vec3 q = vPos + ray * out1, f = uFaces[back], up = uUps[back];
+  vec2 at = vec2(dot(q, cross(up, f)), -dot(q, up)) * uShape.z + .5;
+  float n0 = float(back);
+  float far = texture(uNumbers, (vec2(mod(n0, 5.), floor(n0 / 5.)) + at) / vec2(5., 4.), 1.).a;
+  vec3 behind = room(uTurn * reflect(ray, -f)) * .30 + vec3(.40) * smoothstep(.04, .0, out2 - out1);
+  c += clear * mix(behind, uInk.rgb * .7, far * .8);
+  clear *= 1. - far * .7 - .10;
+  c *= 1. - .16 * won * (1. - around);
+
+  // The number, pressed into the face (its rim is lit on one side and dark on the other).
+  vec3 mirror = uTurn * reflect(look, n);
+  float lamp = .80 + .60 * room(uTurn * reflect(look, normalize(n + vNormal * .3 + vec3(rim) * .25))).g;
+  vec3 paint = uInk.rgb * (uInk.w > .5 ? lamp : .86 + .16 * (uTurn * vNormal).y);
+  c = mix(c * (1. - .28 * around), paint * (1. + rim * .35), ink);
+  c += won * uAccent * (ink * (uInk.w > .5 ? .5 : .12 * uInk.g) + around * .28 * (1. - ink)); // (black numbers stay black)
+
+  // The shine on top, stronger at a slant; edges get a thin bright line (in the accent colour around the winner).
+  float shine = .05 + .95 * pow(1. - facing, 5.);
+  vec3 gloss = room(mirror) * shine * (1. - ink * .6);
+  float line = bend * (.35 + .65 * max(0., (uTurn * n).y));
+  gloss += line * mix(vec3(.20), uAccent, won) * (.8 + won);
+  c += gloss;
+  c = c / (1. + max(c - .75, 0.)); // very bright spots roll off softly
+  float cover = max(1. - clear, ink);
+  color = vec4(pow(c, vec3(.88)), clamp(cover + dot(gloss, vec3(.33)) + won * around * .3, 0., 1.)) * uSolid;
+}`;
+
+const SHADOW_VERTEX = `#version 300 es
+precision highp float;
+in vec2 aAt; uniform vec3 uPos; out vec2 vAt;
+${PROJECT}
+void main() { vAt = aAt * 4.; gl_Position = project(vec3(uPos.x + vAt.x, 0., uPos.z + vAt.y)); }`;
+
+// Under the die: a soft shadow that spreads and fades as it goes up, and a little of its glow.
+const SHADOW_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vAt; uniform vec3 uPos; uniform vec3 uAccent; uniform float uSolid; out vec4 color;
+void main() {
+  float height = max(0., uPos.y - .8);
+  float d = length(vAt) / (1. + height * .22);
+  float end = 1. - smoothstep(3., 4., length(vAt));
+  float dark = (.74 * exp(-d * d * 1.3) + .10 * exp(-d * d * .5)) / (1. + height * .9) * end;
+  float glow = .16 * exp(-d * d * .55) / (1. + height * 1.4) * end;
+  // (A pinch of noise, or the soft fade shows as rings on a plain picture.)
+  float grain = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 128. * step(.004, dark);
+  color = vec4(max(vec3(0.), uAccent * glow + grain), clamp(dark + grain, 0., 1.)) * uSolid;
+}`;
+
+/** The digits cut in straight lines, as if with a chisel: the points of each line, in a box 6 wide and 10 high. */
+const CUT: Record<string, number[][]> = {
+  0: [[1.5, 0, 5, 0, 6, 1.2, 6, 8.8, 4.5, 10, 1, 10, 0, 8.8, 0, 1.2, 1.5, 0, 2.5, 0]],
+  1: [[1, 2, 3.4, 0, 3.4, 10], [1.2, 10, 5.4, 10]],
+  2: [[0, 2.6, 0, 1.2, 1.4, 0, 4.8, 0, 6, 1.2, 6, 3.6, 0.4, 10, 6, 10, 6, 8.4]],
+  3: [[0, 1.6, 0, 0, 6, 0, 3, 4, 4.8, 4, 6, 5.2, 6, 8.8, 4.8, 10, 1.2, 10, 0, 8.8, 0, 7.8]],
+  4: [[4.4, 10, 4.4, 0, 0, 6.8, 6.4, 6.8]],
+  5: [[5.8, 0, 0.4, 0, 0.4, 4.2, 4.8, 4.2, 6, 5.4, 6, 8.8, 4.8, 10, 1.2, 10, 0, 8.8, 0, 7.8]],
+  6: [[5.6, 1.4, 4.6, 0, 1.2, 0, 0, 1.2, 0, 8.8, 1.2, 10, 4.8, 10, 6, 8.8, 6, 5.6, 4.8, 4.4, 0.6, 4.4]],
+  7: [[0, 1.8, 0, 0, 6, 0, 2, 10]],
+  8: [[1.2, 0, 4.8, 0, 6, 1.2, 6, 3.6, 4.8, 4.8, 6, 6, 6, 8.8, 4.8, 10, 1.2, 10, 0, 8.8, 0, 6, 1.2, 4.8, 0, 3.6, 0, 1.2, 1.2, 0, 2, 0], [1.2, 4.8, 4.8, 4.8]],
+  9: [[0.4, 8.6, 1.4, 10, 4.8, 10, 6, 8.8, 6, 1.2, 4.8, 0, 1.2, 0, 0, 1.2, 0, 4.4, 1.2, 5.6, 5.4, 5.6]],
+};
+
+/** How each die's numbers are written: how high they are (a D20's corners are 1 from its middle), and how far from the middle of the face toward its number's top. (On a D4: from the middle toward each corner.) */
+const WRITING: Record<DieType, { size: number; one: number; off: number }> = {
+  d4: { size: 0.42, one: 0.42, off: 0.5 },
+  d6: { size: 0.92, one: 0.92, off: 0 },
+  d8: { size: 0.66, one: 0.66, off: 0 },
+  d10: { size: 0.56, one: 0.56, off: -0.02 },
+  d100: { size: 0.44, one: 0.44, off: -0.06 },
+  d12: { size: 0.5, one: 0.56, off: 0 },
+  d20: { size: 0.44, one: 0.52, off: 0 },
+};
+/** How much of a die's face fits in one square of its numbers' picture (in squares per unit). */
+const faceScale = (shape: Shape) => 0.47 / Math.max(...shape.faces[0]!.corners.map((c) => Math.sqrt(Math.max(0, dot(c, c) - shape.rest * shape.rest))));
+
+/** Draws the numbers of all faces in one picture (white on see-through), each face in its own square: in a plain font, or cut in straight lines. 6 and 9 get a line under them on dice that have both. */
+function drawNumbers(shape: Shape, angular: boolean): HTMLCanvasElement {
+  const sheet = document.createElement('canvas');
+  sheet.width = CELL * 5;
+  sheet.height = CELL * 4;
+  const pen = sheet.getContext('2d')!;
+  pen.fillStyle = pen.strokeStyle = '#fff';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'alphabetic';
+  const unit = CELL * faceScale(shape);
+  const { size, one, off } = WRITING[shape.type];
+  /** Writes a number with its middle at the pen's 0, 0. `high` is the font's size in pixels. */
+  const write = (text: string, high: number) => {
+    let bottom: number;
+    if (angular) {
+      const u = high * 0.075;
+      pen.lineWidth = u * 1.95;
+      text.split('').forEach((digit, i) => {
+        const left = (i - (text.length - 1) / 2) * u * 8.6 - u * 3;
+        for (const line of CUT[digit]!) {
+          pen.beginPath();
+          for (let p = 0; p < line.length; p += 2) pen.lineTo(left + line[p]! * u, (line[p + 1]! - 5) * u);
+          pen.stroke();
+        }
+      });
+      bottom = u * 6;
+    } else {
+      pen.font = `500 ${high}px Lexend, "Helvetica Neue", Arial, sans-serif`;
+      // (Measuring each number puts all of them in the middle.)
+      const m = pen.measureText(text);
+      const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+      pen.fillText(text, 0, base);
+      bottom = base + m.actualBoundingBoxDescent;
+    }
+    if ((text === '6' || text === '9') && shape.sides.length > 8) pen.fillRect(-high * 0.19, bottom + high * 0.077, high * 0.38, high * 0.067);
+  };
+  shape.faces.forEach((f, i) => {
+    const right = cross(f.up, f.normal);
+    for (const { number, toward } of f.numbers) {
+      const way = toward || f.up;
+      const text = sideText(shape.type, number);
+      pen.save();
+      pen.translate(((i % 5) + 0.5) * CELL, (Math.floor(i / 5) + 0.5) * CELL);
+      pen.rotate(Math.atan2(dot(way, right), dot(way, f.up)));
+      pen.translate(0, -off * unit);
+      write(text, (text.length > 1 ? size : one) * unit);
+      pen.restore();
+    }
+  });
+  return sheet;
+}
+
+/** The die's triangles as numbers for the graphics chip: per corner its place, direction, how far it is from the face's edge, spot in the numbers' picture, and number. */
+function dieTriangles(shape: Shape): Float32Array {
+  const out: number[] = [];
+  const scale = faceScale(shape);
+  shape.faces.forEach((f, i) => {
+    const right = cross(f.up, f.normal);
+    // The point that is as far from every edge: the middle, except on a D10's kites, where it's found
+    // by stepping away from the nearest edge until all are as far.
+    const n = f.corners.length;
+    /** How far a point of the face is from the edge that starts at corner k. */
+    const inside = (p: Vec3, k: number) => {
+      const [a, b] = [f.corners[k]!, f.corners[(k + 1) % n]!];
+      const along: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const into = cross(f.normal, along);
+      return ((p[0] - a[0]) * into[0] + (p[1] - a[1]) * into[1] + (p[2] - a[2]) * into[2]) / Math.hypot(...into);
+    };
+    let middle: Vec3 = [f.normal[0] * shape.rest, f.normal[1] * shape.rest, f.normal[2] * shape.rest];
+    /** The distance to the nearest edge. */
+    const room = (p: Vec3) => Math.min(...f.corners.map((_, k) => inside(p, k)));
+    for (let step = 0.2; step > 1e-4; step /= 2) for (const way of [1, -1]) {
+      for (;;) {
+        const next: Vec3 = [middle[0] + f.up[0] * step * way, middle[1] + f.up[1] * step * way, middle[2] + f.up[2] * step * way];
+        if (room(next) <= room(middle) + 1e-9) break;
+        middle = next;
+      }
+    }
+    f.corners.forEach((a, k) => {
+      for (const p of [middle, a, f.corners[(k + 1) % n]!]) {
+        const u = ((i % 5) + 0.5 + dot(p, right) * scale) / 5;
+        const v = (Math.floor(i / 5) + 0.5 - dot(p, f.up) * scale) / 4;
+        out.push(...p, ...f.normal, p === middle ? room(p) : 0, u, v, f.numbers[0]!.number);
+      }
+    });
+  });
+  return new Float32Array(out);
+}
+
+/** Compiles a shader program (throws the graphics driver's own message when it can't). */
+function makeProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
+  const program = gl.createProgram()!;
+  for (const [type, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, code);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`Dice shader: ${gl.getShaderInfoLog(shader)}`);
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Dice program: ${gl.getProgramInfoLog(program)}`);
+  return program;
+}
+
+/** Hands the graphics chip a list of numbers and says which shader input gets how many of them. */
+function makeMesh(gl: WebGL2RenderingContext, program: WebGLProgram, data: Float32Array, inputs: [string, number][]): WebGLVertexArrayObject {
+  const mesh = gl.createVertexArray()!;
+  gl.bindVertexArray(mesh);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  const stride = inputs.reduce((n, [, size]) => n + size, 0) * 4;
+  let offset = 0;
+  for (const [name, size] of inputs) {
+    const at = gl.getAttribLocation(program, name);
+    if (at >= 0) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, stride, offset); }
+    offset += size * 4;
+  }
+  return mesh;
+}
+
+/** Puts the dice's canvas on the table. Null when this browser has no WebGL 2 (the roll then only shows its number). */
+export async function makeDieView(table: HTMLElement): Promise<DieView | null> {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'dice-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true });
+  if (!gl) return null;
+  // The numbers' font has to be there before they are drawn. (Not longer than this: without a connection it may never come.)
+  try { await Promise.race([document.fonts.load('500 80px Lexend', '0123456789'), new Promise((r) => setTimeout(r, 3000))]); } catch {}
+  let die: WebGLProgram, shadow: WebGLProgram;
+  try {
+    die = makeProgram(gl, DIE_VERTEX, DIE_FRAGMENT);
+    shadow = makeProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT);
+  } catch (err) { console.warn(err); return null; }
+  const shadowMesh = makeMesh(gl, shadow, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), [['aAt', 2]]);
+
+  const sharper = gl.getExtension('EXT_texture_filter_anisotropic');
+  /** The numbers' picture on the graphics chip, with smaller copies so far-away numbers stay smooth. */
+  const makeNumbers = (shape: Shape, angular: boolean) => {
+    const picture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, picture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawNumbers(shape, angular));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    if (sharper) gl.texParameteri(gl.TEXTURE_2D, sharper.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    return picture;
+  };
+  /** What the graphics chip needs for one kind of die, made the first time it's drawn. */
+  interface Kind { shape: Shape; mesh: WebGLVertexArrayObject; count: number; plain?: WebGLTexture; angular?: WebGLTexture }
+  const kinds = new Map<DieType, Kind>();
+  /** Gets (or makes) a kind of die. */
+  const kindOf = (type: DieType): Kind => {
+    let kind = kinds.get(type);
+    if (!kind) {
+      const shape = shapeOf(type);
+      const data = dieTriangles(shape);
+      kind = { shape, count: data.length / 10, mesh: makeMesh(gl, die, data, [['aPos', 3], ['aNormal', 3], ['aEdge', 1], ['aUv', 2], ['aNumber', 1]]) };
+      kinds.set(type, kind);
+    }
+    return kind;
+  };
+  gl.enable(gl.CULL_FACE); // (only the faces turned to us; a die hides its own back)
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  table.append(canvas);
+
+  /** How big the table is now, as width / height, and how far away the camera stands. */
+  let wide = 1;
+  let far = 30;
+  /** The camera for a die that stops at this spot (see uCam in PROJECT). */
+  const camera = (spot: Spot): [number, number, number, number] => [far, wide, spot.x, spot.y];
+  const [C, S] = [Math.cos(TILT), Math.sin(TILT)];
+  /** project() in the shaders the other way round: from a point of the screen to the place at a height. */
+  const under = (x: number, y: number, height: number): Vec3 => {
+    const z = (y * LENS * (far - height * S) - height * C) / (y * LENS * C - S);
+    return [x * LENS * wide * (far - height * S - z * C), height, z];
+  };
+
+  return {
+    /** Sharp on dense screens (at most 2x). A die is about a fifth of the table's shorter side. */
+    resize() {
+      const w = table.clientWidth || 1;
+      const h = table.clientHeight || 1;
+      const dense = Math.min(2, window.devicePixelRatio || 1);
+      const [cw, ch] = [Math.round(w * dense), Math.round(h * dense)];
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      wide = w / h;
+      far = h / Math.max(88, Math.min(220, Math.min(w, h) * 0.21)) / LENS;
+    },
+    /** One picture: every die's shadow on the table first, then the dice over them. */
+    draw(dice) {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const program of [shadow, die]) {
+        gl.useProgram(program);
+        /** Where a shader input is in this program. */
+        const at = (name: string) => gl.getUniformLocation(program, name);
+        for (const d of dice) {
+          gl.uniform4fv(at('uCam'), camera(d.spot));
+          gl.uniform3fv(at('uPos'), d.position);
+          gl.uniform1f(at('uSolid'), d.solid);
+          if (program === shadow) {
+            // (The light that falls through the die onto the table has the resin's colour.)
+            gl.uniform3fv(at('uAccent'), d.design.glow);
+            gl.disable(gl.CULL_FACE);
+            gl.bindVertexArray(shadowMesh);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            continue;
+          }
+          gl.enable(gl.CULL_FACE);
+          const kind = kindOf(d.type);
+          const { shape } = kind;
+          const font = d.design.angular ? 'angular' : 'plain';
+          gl.bindTexture(gl.TEXTURE_2D, kind[font] ||= makeNumbers(shape, Boolean(d.design.angular)));
+          gl.bindVertexArray(kind.mesh);
+          gl.uniform3fv(at('uFaces'), shape.faces.flatMap((f) => f.normal));
+          gl.uniform3fv(at('uUps'), shape.faces.flatMap((f) => f.up));
+          gl.uniform3f(at('uShape'), shape.faces.length, shape.rest, faceScale(shape));
+          const tip = d.type === 'd4' ? shape.sides.find((f) => f.number === d.won) : null;
+          gl.uniform4f(at('uTip'), ...(tip?.normal || [0, 0, 0]), tip ? 1 : 0);
+          gl.uniform1i(at('uResin'), d.design.resin);
+          const b = d.design.blend;
+          if (b) {
+            gl.uniform3fv(at('uBlend'), b.colors.flat());
+            gl.uniform4f(at('uThick'), ...b.thick, b.gaps);
+            gl.uniform4f(at('uFlow'), b.scale, b.curl, b.layers, b.seed);
+            gl.uniform4f(at('uGlitter'), ...b.glitter, b.glittery);
+          }
+          gl.uniform4f(at('uInk'), ...d.design.ink, d.design.metal ? 1 : 0);
+          gl.uniform3fv(at('uAccent'), d.design.accent);
+          gl.uniform2f(at('uWon'), d.won, d.light);
+          // The rotation as a matrix: where the three axes point after turning.
+          gl.uniformMatrix3fv(at('uTurn'), false, [...rotate(d.rotation, [1, 0, 0]), ...rotate(d.rotation, [0, 1, 0]), ...rotate(d.rotation, [0, 0, 1])]);
+          gl.drawArrays(gl.TRIANGLES, 0, kind.count);
+        }
+      }
+    },
+    /** The same sums as project() in the shaders, with room for the die's own size. */
+    inView([x, y, z], spot) {
+      const depth = far - (y * Math.sin(TILT) + z * Math.cos(TILT));
+      if (depth < 2) return false;
+      const room = 1 / LENS / depth;
+      const sx = x * room / wide + spot.x;
+      const sy = (y * Math.cos(TILT) - z * Math.sin(TILT)) * room + spot.y;
+      return Math.abs(sx) < 1 + room / wide && Math.abs(sy) < 1 + room;
+    },
+    under,
+    /** The same sums as project() in the shaders, in pixels. */
+    onScreen([x, y, z], spot) {
+      const depth = far - (y * S + z * C);
+      const [w, h] = [table.clientWidth, table.clientHeight];
+      return {
+        x: ((x / LENS / wide / depth + spot.x + 1) / 2) * w,
+        y: ((1 - (y * C - z * S) / LENS / depth - spot.y) / 2) * h,
+        size: h / LENS / depth,
+      };
+    },
+    /** From the camera back along where it looks, then sideways and up over the picture. */
+    heldUp(size, x = 0, y = 0) {
+      const depth = (table.clientHeight || 1) / LENS / size;
+      const [near, right, up] = [far - depth, x * LENS * wide * depth, y * LENS * depth];
+      return [right, near * S + up * C, near * C - up * S];
+    },
+    /** The picture's four corners laid on the table (half a die inside the edges), with a wall between every two. */
+    walls() {
+      const my = 1.05 / LENS / far;
+      const mx = my / wide;
+      const at = ([[-1, 1], [1, 1], [1, -1], [-1, -1]] as const).map(([x, y]) => under(x * (1 - mx), y * (1 - my), 0.7));
+      return at.map((a, i) => {
+        const b = at[(i + 1) % 4]!;
+        // At a right angle to the edge, pointing out (the corners go clockwise seen from above).
+        const long = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+        const [nx, nz] = [(b[2] - a[2]) / long, -(b[0] - a[0]) / long];
+        return { nx, nz, far: a[0] * nx + a[2] * nz };
+      });
+    },
+  };
+}

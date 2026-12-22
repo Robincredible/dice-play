@@ -1,0 +1,6 @@
+{
+  // Only checks the types of the tests. Node runs them as they are.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"], "noEmit": true, "allowImportingTsExtensions": true, "rootDir": "." },
+  "include": ["test", "src"]
+}
