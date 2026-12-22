@@ -15,7 +15,7 @@ import { serve, SITE } from './serve.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const FONT = require.resolve('@fontsource/im-fell-english-sc/files/im-fell-english-sc-latin-400-normal.woff2');
-const ALL = ['map', 'forest', 'town', 'dungeon', 'temple', 'default'];
+const ALL = ['map', 'forest', 'town', 'dungeon', 'temple', 'table', 'tavern', 'default'];
 const names = process.argv.length > 2 ? process.argv.slice(2) : ALL;
 const FOLDER = join(SITE, 'scenery');
 

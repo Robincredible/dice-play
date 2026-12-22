@@ -91,8 +91,8 @@ export const designById = (id: string | null | undefined): DieDesign => DESIGNS.
 
 /** Where on the screen a die stops: how far right and up of the middle (-1 to 1). */
 export interface Spot { x: number; y: number }
-/** One die to draw: which one, where it is, how it's turned, its look, the number that came up and how lit that is (0 to 1), and how solid it is (1, or less while it fades away). */
-export interface DieShot { type: DieType; position: Vec3; rotation: Quat; design: DieDesign; spot: Spot; won: number; light: number; solid: number }
+/** One die to draw: which one, where it is, how it's turned, its look, the number that came up and how lit that is (0 to 1), how solid it is (1, or less while it fades away), and how far it is on its way to being held up close (0 to 1). */
+export interface DieShot { type: DieType; position: Vec3; rotation: Quat; design: DieDesign; spot: Spot; won: number; light: number; solid: number; close: number }
 
 /** The drawing side of the dice. */
 export interface DieView {
@@ -127,6 +127,9 @@ const STEPS_STILL = 96;
 const DENSE_MOVING = 2;
 const DENSE_STILL = 3;
 const MOST_PIXELS = 6e6;
+// The light comes from the left and a bit from behind: how far a shadow moves to the right and to the viewer for each step up.
+const SLANT = [0.55, 0.2] as const;
+const MOST_EDGES = 20; // (more than the outline of any die has)
 
 // Where a point of the table lands on the screen. The camera looks at the spot where the die stops;
 // uCam = [distance, width / height, how far the picture moves right, and up].
@@ -307,26 +310,109 @@ void main() {
   color = vec4(pow(c, vec3(.88)), clamp(cover + dot(gloss, vec3(.33)) + won * around * .3, 0., 1.)) * uSolid;
 }`;
 
+// A shadow lies on a flat piece of space: the table, or (for a die held up close) a piece just behind the die. Its
+// middle is uFrom, and uAcross and uAlong are its two directions.
 const SHADOW_VERTEX = `#version 300 es
 precision highp float;
-in vec2 aAt; uniform vec3 uPos; out vec2 vAt;
+in vec2 aAt; uniform vec3 uFrom, uAcross, uAlong; uniform vec2 uMiddle; uniform float uReach; out vec2 vAt; out vec2 vCorner;
 ${PROJECT}
-void main() { vAt = aAt * 4.; gl_Position = project(vec3(uPos.x + vAt.x, 0., uPos.z + vAt.y)); }`;
+void main() {
+  vCorner = aAt;
+  vAt = uMiddle + aAt * uReach;
+  gl_Position = project(uFrom + uAcross * vAt.x + uAlong * vAt.y);
+}`;
 
-// Under the die: a soft shadow that spreads and fades as it goes up, and a little of its glow.
+// The shadow has the die's own outline (see shadowOf): sharp where the die touches the table, softer further away. Around
+// the foot of the die it is darker still, and a little of the light that falls through the resin colours it.
 const SHADOW_FRAGMENT = `#version 300 es
 precision highp float;
-in vec2 vAt; uniform vec3 uPos; uniform vec3 uAccent; uniform float uSolid; out vec4 color;
+in vec2 vAt; in vec2 vCorner;
+uniform vec3 uEdges[${MOST_EDGES}]; uniform int uCount; // the outline: each side's direction (pointing out), and how far it is from the middle
+uniform vec2 uSoft; // how wide the soft border is close to the die, and at the far end
+uniform vec2 uDark; // how dark the outline is, and the foot of the die
+uniform vec3 uAccent; uniform float uSolid; out vec4 color;
 void main() {
-  float height = max(0., uPos.y - .8);
-  float d = length(vAt) / (1. + height * .22);
-  float end = 1. - smoothstep(3., 4., length(vAt));
-  float dark = (.74 * exp(-d * d * 1.3) + .10 * exp(-d * d * .5)) / (1. + height * .9) * end;
-  float glow = .16 * exp(-d * d * .55) / (1. + height * 1.4) * end;
+  // How far outside the outline this point is (inside: less than 0). Two sides that are about as near are blended, so corners are round.
+  float most = -9.;
+  for (int i = 0; i < uCount; i++) most = max(most, dot(uEdges[i].xy, vAt) - uEdges[i].z);
+  float soft = mix(uSoft.x, uSoft.y, smoothstep(.2, 2., length(vAt)));
+  float outside = most;
+  if (abs(most) < 2. * soft) { // (further in or out it makes no difference)
+    float sum = 0.;
+    for (int i = 0; i < uCount; i++) sum += exp((dot(uEdges[i].xy, vAt) - uEdges[i].z - most) * 3. / soft);
+    outside += log(sum) * soft / 3.;
+  }
+  float end = 1. - smoothstep(.7, 1., length(vCorner));
+  float d = length(vAt);
+  float shape = smoothstep(soft, -soft, outside) * end;
+  float foot = exp(-d * d * .9) * end;
+  float dark = 1. - (1. - uDark.x * shape) * (1. - uDark.y * foot);
+  float glow = .2 * exp(-d * d * .55) * end * uDark.y;
   // (A pinch of noise, or the soft fade shows as rings on a plain picture.)
   float grain = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 128. * step(.004, dark);
   color = vec4(max(vec3(0.), uAccent * glow + grain), clamp(dark + grain, 0., 1.)) * uSolid;
 }`;
+
+/** A shadow's outline and place, as the shader above wants them. */
+interface Shadow { from: Vec3; along: Vec3; middle: [number, number]; reach: number; edges: number[]; soft: [number, number]; dark: [number, number] }
+
+/**
+ * The outline around points on a flat piece, as its sides: [direction out (2 numbers), how far from 0, 0] for each. It
+ * walks along the points from left to right and back, and drops every point that would make a dent.
+ */
+function outlineOf(points: [number, number][]): number[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  /** One half of the outline, without its last point (the other half starts there). */
+  const half = (list: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const p of list) {
+      for (;;) {
+        const [a, b] = [out[out.length - 2], out[out.length - 1]];
+        if (!a || !b || (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 1e-6) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  const around = [...half(sorted), ...half(sorted.reverse())];
+  return around.flatMap((a, i) => {
+    const b = around[(i + 1) % around.length]!;
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [x, y] = [(b[1] - a[1]) / long, (a[0] - b[0]) / long];
+    return [x, y, x * a[0] + y * a[1]];
+  });
+}
+
+/**
+ * The shadows of a die. On the table: every corner is moved down along the light until it touches the table, and the
+ * outline around those points is the shadow. The higher the die, the further away, the softer and the paler it is. Held
+ * up close: the outline seen from the front, a bit lower and to the right, as if there was a wall behind the die.
+ */
+function shadowsOf(d: DieShot): Shadow[] {
+  const corners = shapeOf(d.type).corners.map((c) => rotate(d.rotation, c));
+  const [x, y, z] = d.position;
+  const out: Shadow[] = [];
+  const up = Math.max(0, y - 0.8);
+  const near = (1 - d.close) / (1 + up * 0.45);
+  if (near > 0.02) {
+    out.push({
+      from: [x, 0, z], along: [0, 0, 1], middle: [y * SLANT[0], y * SLANT[1]], reach: 2.8 + Math.min(up * 0.4, 1.6),
+      edges: outlineOf(corners.map((c) => [c[0] + (c[1] + y) * SLANT[0], c[2] + (c[1] + y) * SLANT[1]])),
+      soft: [0.07 + up * 0.2, 0.32 + up * 0.25], dark: [0.62 * near, (0.75 * (1 - d.close)) / (1 + up * 0.9)],
+    });
+  }
+  if (d.close > 0) {
+    const back = 0.6;
+    const [right, down] = [0.3, 0.42];
+    out.push({
+      from: [x, y - TO_CAMERA[1] * back, z - TO_CAMERA[2] * back], along: [-PICTURE_UP[0], -PICTURE_UP[1], -PICTURE_UP[2]], middle: [right, down], reach: 2.8,
+      edges: outlineOf(corners.map((c) => [c[0] + right, down - dot(c, PICTURE_UP)])),
+      soft: [0.36, 0.36], dark: [0.72 * d.close, 0],
+    });
+  }
+  return out;
+}
 
 /** The digits cut in straight lines, as if with a chisel: the points of each line, in a box 6 wide and 10 high. */
 const CUT: Record<string, number[][]> = {
@@ -582,16 +668,27 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
         const at = (name: string) => gl.getUniformLocation(program, name);
         for (const d of dice) {
           gl.uniform4fv(at('uCam'), camera(d.spot));
-          gl.uniform3fv(at('uPos'), d.position);
           gl.uniform1f(at('uSolid'), d.solid);
           if (program === shadow) {
             // (The light that falls through the die onto the table has the resin's colour.)
             gl.uniform3fv(at('uAccent'), d.design.glow);
             gl.disable(gl.CULL_FACE);
             gl.bindVertexArray(shadowMesh);
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            gl.uniform3f(at('uAcross'), 1, 0, 0);
+            for (const s of shadowsOf(d)) {
+              gl.uniform3fv(at('uFrom'), s.from);
+              gl.uniform3fv(at('uAlong'), s.along);
+              gl.uniform2f(at('uMiddle'), ...s.middle);
+              gl.uniform1f(at('uReach'), s.reach);
+              gl.uniform3fv(at('uEdges'), s.edges);
+              gl.uniform1i(at('uCount'), s.edges.length / 3);
+              gl.uniform2f(at('uSoft'), ...s.soft);
+              gl.uniform2f(at('uDark'), ...s.dark);
+              gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            }
             continue;
           }
+          gl.uniform3fv(at('uPos'), d.position);
           gl.enable(gl.CULL_FACE);
           const kind = kindOf(d.type);
           const { shape } = kind;

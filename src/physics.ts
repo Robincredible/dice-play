@@ -470,8 +470,8 @@ function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
       const { normal: n, depth, place } = found;
       const [ra, rb] = [addScaled(place, a.pos, -1), addScaled(place, b.pos, -1)];
       const closing = dot(speedAt(a, ra), n) - dot(speedAt(b, rb), n);
-      // Something that rests only gets going from a real hit.
-      if (closing > 0.15) for (const d of [a, b]) if (d.rests) { d.rests = false; d.still = 0; d.moved = true; }
+      // Something that rests only gets going from a real hit, or when it's in the way of a die that has to come in from the edge.
+      if (closing > 0.15 || depth > 0.03) for (const d of [a, b]) if (d.rests) { d.rests = false; d.still = 0; d.moved = true; }
       for (const d of [a, b]) d.touches ||= now || STEP;
       pairs.push({ a, b, n, ra, rb, depth, part: closing > 1 ? closing * DICE_BOUNCE : 0, push: 0 });
     }
@@ -539,7 +539,7 @@ function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
         const out = b.vel[0] * w.nx + b.vel[2] * w.nz;
         // (One that just tips over there gets the room for that, or it would be stuck halfway. It glides back once it's flat.)
         const slow = out < 0.8 && over < 1.2;
-        if (over <= 0 || (slow && (over < SOFT || !liesFlat(b)))) continue;
+        if (over <= 0 || (slow && (over < SOFT + 0.01 || !liesFlat(b)))) continue;
         outside = true;
         if (b.coming && out < -4) continue;
         if (out > 0) {
@@ -712,8 +712,8 @@ export function rollDie(type: DieType, speed = 15, random: () => number = Math.r
   return best;
 }
 
-/** How far each die usually gets when it comes in at a speed of 16 (measured with rollDie): round ones roll on for longest. Several dice start about that far away, so they stop around the middle. */
-const TRAVEL: Record<DieType, number> = { d4: 9, d6: 13.7, d8: 12.2, d10: 17.6, d100: 17.6, d12: 21, d20: 18.3 };
+/** How far each die usually gets in a throw of several at a speed of 16: round ones roll on for longest. (A bit less far than alone, because hitting each other slows them down.) They start that far away, so they stop around the middle. */
+const TRAVEL: Record<DieType, number> = { d4: 8.5, d6: 12.6, d8: 11.3, d10: 16.2, d100: 16.2, d12: 19.4, d20: 16.8 };
 /** How many throws of several dice are tried until all of them have stopped in time. */
 const GROUP_TRIES = 30;
 
@@ -778,6 +778,11 @@ export function rollFromHand(type: DieType, hand: { position: Vec3; velocity: Ve
   const twist = () => (random() - 0.5) * wild;
   // (Working out several rolling dice takes longer, so then the first throw is taken.)
   const tries = others.some((o) => !o.lying) ? 1 : TRIES;
+  /** How another die moves at the start of a try. If the ones that roll got stuck somewhere, they get a tiny push for the next try, or the same would happen again. */
+  const going = (o: Other, i: number): Motion => {
+    const { velocity: [x, y, z] } = o.motion;
+    return o.lying || best || !i ? o.motion : { ...o.motion, velocity: [x + random() - 0.5, y, z + random() - 0.5] };
+  };
   let best: Roll[] | null = null;
   let crooked = 2;
   for (let i = 0; i < TRIES * 3; i++) {
@@ -785,7 +790,7 @@ export function rollFromHand(type: DieType, hand: { position: Vec3; velocity: Ve
     const bodies = throwAll([{
       shape,
       start: { position: hand.position, velocity: [vx, 3 + random() * 1.5, vz], spin: [vz * 0.7 + twist(), twist(), -vx * 0.7 + twist()], rotation: hand.rotation },
-    }, ...others.map((o): Player => ({ shape: shapeOf(o.type), start: o.motion, lying: o.lying }))], walls);
+    }, ...others.map((o): Player => ({ shape: shapeOf(o.type), start: going(o, i), lying: o.lying }))], walls);
     if (!bodies) continue;
     const swaps = bodies.map((b, n) => { const end = flatEnd(b); return drawn[n] ? swapSides(b.shape, drawn[n], topSide(b.shape, end), end) : undefined; });
     const z = crookedness(mulQuat(flatEnd(bodies[0]!), swaps[0]!), drawn[0]!);

@@ -6,8 +6,8 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
 - **18 looks**, from Confetti to Mystic, drawn by the graphics chip.
-- **Six sceneries** behind the dice: the default game table, a map, a forest, a town, a dungeon and a temple.
-- **Fair rolls.** Every throw is a real physics simulation, and whatever lands on top is the result. The tests check this for every die.
+- **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
+- **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
@@ -17,6 +17,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | --- | --- |
 | Roll | Tap a die (or "Tap to roll" when the page opens), or press D, space or Enter |
 | Throw one die yourself | Drag it, swing, and let go |
+| Push other dice aside | Throw a die at them. The ones that lie still keep their number |
 | Drop one die | Drag it, hold still, and let go |
 | Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first |
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
@@ -45,9 +46,9 @@ Then open http://localhost:4321. After changing something in `src`, stop it with
 A roll goes through the files in this order:
 
 1. `src/main.ts` starts the page and hears the key press.
-2. `src/table.ts` is the middle of it all. It asks for a roll of each chosen die, plays it back, shows the result card, and handles grabbing.
-3. `src/physics.ts` works out the whole roll before anything is drawn: where the die is at every moment, when it hits the table, and which number ends on top. A slow device therefore skips pictures but never changes a result.
-4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
+2. `src/table.ts` is the middle of it all. It asks for a roll of the chosen dice, plays it back, shows the result card, and handles grabbing.
+3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
+4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
 5. `src/sound.ts` makes a click for every hit. There are no sound files.
 
 | File | What it's for |
@@ -60,7 +61,7 @@ A roll goes through the files in this order:
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
 | `scripts/make-pictures.mjs` | Makes the little dice pictures and the icons from the real 3D dice |
-| `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the five drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
+| `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
 | `test/dice.test.ts` | The tests |
 

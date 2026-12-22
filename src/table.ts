@@ -86,7 +86,8 @@ export function makeTable(el: HTMLElement): Table {
   let hint: HTMLElement | null = null; // "Tap to roll", until the first roll
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let frame = 0;
-  let hush = () => {}; // stops the sounds that are still planned
+  /** Stops the sounds that are still planned (set when there are any). */
+  let hush = () => {};
 
   /** The drawing side, made the first time it's needed. */
   const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
@@ -222,7 +223,7 @@ export function makeTable(el: HTMLElement): Table {
     h.spin = [h.spin[0] + (roll[0] - h.spin[0]) * follow, h.spin[1] + (roll[1] - h.spin[1]) * follow, h.spin[2] + (roll[2] - h.spin[2]) * follow];
     const q = mulQuat([...h.spin, 0], h.rotation);
     h.rotation = unitQuat([h.rotation[0] + q[0] * dt / 2, h.rotation[1] + q[1] * dt / 2, h.rotation[2] + q[2] * dt / 2, h.rotation[3] + q[3] * dt / 2]);
-    return { type: h.type, position: p, rotation: h.rotation, design: h.design, spot: MIDDLE, won: 0, light: 0, solid: 1 };
+    return { type: h.type, position: p, rotation: h.rotation, design: h.design, spot: MIDDLE, won: 0, light: 0, solid: 1, close: 0 };
   }
 
   /** Draws all dice as they are at this moment; true while something still moves. */
@@ -246,7 +247,7 @@ export function makeTable(el: HTMLElement): Table {
         if (ago < 0 && !ready?.inView(position, spot)) continue; // (still behind the viewer)
         // One that doesn't count goes dark and pale while it comes close.
         const gone = d.out ? m : 0;
-        shots.push({ type: d.type, position, rotation, design: t.design, spot, won: d.roll.number, light: light * (1 - gone), solid: 1 - 0.65 * gone });
+        shots.push({ type: d.type, position, rotation, design: t.design, spot, won: d.roll.number, light: light * (1 - gone), solid: 1 - 0.65 * gone, close: m });
       }
     }
     if (hand && ready) { shots.push(carry(hand, now)); moving = true; }

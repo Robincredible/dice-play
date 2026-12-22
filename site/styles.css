@@ -129,7 +129,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .scenery [aria-pressed="true"] img, .scenery [aria-pressed="true"]:hover img { box-shadow: 0 0 0 2px #fff; }
 .scenery [aria-pressed="false"] span { opacity: .75; }
 .scenery p { grid-column: 1 / -1; margin: 0; font-weight: 400; }
-@media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(3, 96px); } }
+@media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
 /* On a phone on its side the card is as high as the screen, so while it's there the button stands beside "Recent rolls". */
 @media (max-height: 450px) and (orientation: landscape) {
   #table:has(.dice-card) .scenery { right: auto; left: calc(126px + var(--safe-left)); }
