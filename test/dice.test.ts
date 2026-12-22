@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
 import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
@@ -273,4 +274,23 @@ test('showSide turns each number to the viewer', () => {
       assert.ok(same(rotate(q, written.toward || shown!.up), up), `${type}: ${number} is upright`);
     }
   }
+});
+
+// The page had another name once: what a browser saved back then must not get lost.
+test('what was saved under the old name moves to the new one', () => {
+  const saved = new Map([['dice-play.dice', 'd6,d6'], ['dice-play.bonus', '3'], ['dice-play.look', 'ember'], ['polydice-goblin.bonus', '5'], ['other', 'x']]);
+  /** Just enough of a browser's storage for this. */
+  const storage = {
+    /** How many things are saved. */
+    get length() { return saved.size; },
+    key: (i: number) => [...saved.keys()][i] ?? null,
+    getItem: (name: string) => saved.get(name) ?? null,
+    setItem: (name: string, value: string) => { saved.set(name, value); },
+    removeItem: (name: string) => { saved.delete(name); },
+  } as Storage;
+  const now = { 'polydice-goblin.dice': 'd6,d6', 'polydice-goblin.bonus': '5', 'polydice-goblin.look': 'ember', other: 'x' };
+  bringSavedAlong(storage);
+  assert.deepEqual(Object.fromEntries(saved), now);
+  bringSavedAlong(storage); // (a second time changes nothing)
+  assert.deepEqual(Object.fromEntries(saved), now);
 });

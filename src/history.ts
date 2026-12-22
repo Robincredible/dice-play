@@ -4,9 +4,9 @@
 import { DICE_TYPES, readPast, sideText, signed, withRoll, type Result } from './diceset.js';
 
 /** Where they are kept in this browser. */
-const PAST_KEY = 'dice-play.rolls';
+const PAST_KEY = 'polydice-goblin.rolls';
 /** Where it's kept that somebody closed the list on a wide page. */
-const CLOSED_KEY = 'dice-play.rolls-closed';
+const CLOSED_KEY = 'polydice-goblin.rolls-closed';
 /** Whether there is room for the list beside the dice (as wide as where the card goes to the side, see styles.css). */
 const wide = () => matchMedia('(min-width: 901px)').matches;
 

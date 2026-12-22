@@ -2,9 +2,11 @@
 // browser so the dice also work without a connection (see also site/sw.js).
 import { DICE_TYPES } from './diceset.js';
 import { DESIGNS } from './draw.js';
+import { bringSavedAlong, dropOldCopy } from './moved.js';
 import { makeScenery, SCENERIES, sceneryPicture } from './scenery.js';
 import { diePicture, makeTable } from './table.js';
 
+bringSavedAlong(localStorage); // (first of all: the lines below read what was saved)
 const el = document.getElementById('table')!;
 const table = makeTable(el);
 table.lay();
@@ -22,12 +24,13 @@ document.addEventListener('keydown', (e) => {
 async function keepForOffline() {
   if (!('serviceWorker' in navigator)) return; // (only on https addresses and localhost)
   await navigator.serviceWorker.register('sw.js');
-  const cache = await caches.open('dice-play');
+  const cache = await caches.open('polydice-goblin');
   const loaded = performance.getEntriesByType('resource').map((e) => e.name).filter((url) => url.startsWith(location.origin));
   const pictures = DESIGNS.flatMap((d) => DICE_TYPES.map((t) => diePicture(d.id, t.type)));
   const small = SCENERIES.map((s) => sceneryPicture(s.id, 'small'));
   for (const url of new Set(['./', ...loaded, ...pictures, ...small].map((f) => new URL(f, location.href).href))) {
     if (!(await cache.match(url))) await cache.add(url);
   }
+  await dropOldCopy();
 }
 window.addEventListener('load', () => { document.fonts.ready.then(keepForOffline).catch((err) => console.warn(err)); });

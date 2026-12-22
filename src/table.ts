@@ -52,11 +52,11 @@ interface Zoom { from: number; to: 0 | 1; start: number }
 interface Hand { type: DieType; design: DieDesign; place: number; position: Vec3; rotation: Quat; spin: Vec3; x: number; y: number; trail: { t: number; x: number; y: number }[]; last: number }
 
 /** Where the look picked last, each die's own look and the chosen dice are kept in this browser. */
-const DESIGN_KEY = 'dice-play.look';
-const LOOKS_KEY = 'dice-play.looks';
-const SET_KEY = 'dice-play.dice';
-const BONUS_KEY = 'dice-play.bonus';
-const ADVANTAGE_KEY = 'dice-play.advantage';
+const DESIGN_KEY = 'polydice-goblin.look';
+const LOOKS_KEY = 'polydice-goblin.looks';
+const SET_KEY = 'polydice-goblin.dice';
+const BONUS_KEY = 'polydice-goblin.bonus';
+const ADVANTAGE_KEY = 'polydice-goblin.advantage';
 /** The look picked last, which a new kind of die gets. Before the first choice: Confetti. */
 const myDesign = () => designById(localStorage.getItem(DESIGN_KEY) || 'confetti');
 /** The chosen dice. Before the first choice: one D20. */

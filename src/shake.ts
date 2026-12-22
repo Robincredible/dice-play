@@ -10,7 +10,7 @@ const WITHIN = 900;
 const REST = 1200;
 
 /** Where the choice is kept in this browser. */
-const SHAKE_KEY = 'dice-play.shake';
+const SHAKE_KEY = 'polydice-goblin.shake';
 
 /**
  * Makes a function that hears every movement (without gravity) with its time in milliseconds, and says
