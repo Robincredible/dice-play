@@ -3,11 +3,6 @@
 // It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
 import { expect, test, type Page } from '@playwright/test';
 
-/** Chooses a look by its name. (When the looks are behind something that opens first, open it here.) */
-async function chooseLook(page: Page, name: string) {
-  await page.getByRole('group', { name: 'Choose the look of your dice' }).getByRole('button', { name, exact: true }).click();
-}
-
 /** Waits until the dice lie still with a result, and gives the big number and the small ones under it (every die, then the bonus). */
 async function result(page: Page) {
   const said = page.locator('.dice-card.on .dice-said');
@@ -34,7 +29,7 @@ async function picture(page: Page, what: 'dice' | 'nothing') {
   return last;
 }
 
-test('a visitor can roll the dice, and change their look and the scenery', async ({ page }) => {
+test('a visitor can roll the dice, and change their look and the scenery', async ({ page, isMobile }) => {
   // Everything the browser complains about: errors in the code, and files that don't load.
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(String(e)));
@@ -61,9 +56,15 @@ test('a visitor can roll the dice, and change their look and the scenery', async
   });
 
   await test.step('change the look', async () => {
+    const looks = page.getByRole('group', { name: 'Choose the look of your dice' });
+    if (isMobile) { // (on a phone they are hidden until you ask for them)
+      await expect(looks).toBeHidden();
+      await page.getByRole('button', { name: 'Looks', exact: true }).click();
+    }
+    // (Opening the looks also moves the dice, so the first picture is taken after that.)
     const before = await picture(page, 'dice');
     expect(before.equals(await picture(page, 'nothing')), 'no dice are drawn').toBe(false);
-    await chooseLook(page, 'Ember');
+    await looks.getByRole('button', { name: 'Ember', exact: true }).click();
     expect(before.equals(await picture(page, 'dice')), 'the dice still look the same').toBe(false);
   });
 

@@ -13,6 +13,7 @@ export default defineConfig({
   workers: 2,
   reporter: 'list',
   use: {
+    actionTimeout: 30_000, // (how long to look for a button before giving up)
     baseURL: `http://localhost:${PORT}`,
     browserName: 'chromium',
     // (The computers that run this on GitHub have no graphics chip: this lets the processor draw the dice.)
