@@ -60,7 +60,6 @@ async function photograph([size, small, icons]) {
   };
 
   // Cut the die out (it is as wide as a fifth of the table) and make it the button's size.
-  const box = canvas.width * 0.206;
   const photo = document.createElement('canvas');
   const pen = photo.getContext('2d');
   /** One picture of a die: `px` pixels, `room` times the die's size across, on a colour or see-through. */
@@ -69,8 +68,8 @@ async function photograph([size, small, icons]) {
     pen.imageSmoothingQuality = 'high';
     if (colour) { pen.fillStyle = colour; pen.fillRect(0, 0, px, px); }
     // (The D4 hangs low around its middle.)
-    view.draw([{ type, position: type === 'd4' ? [0, -0.1, 0.17] : [0, 0, 0], rotation: pose(shapeOf(type)), design, spot: { x: 0, y: 0 }, won: type === 'd4' ? 0 : shapeOf(type).sides.length, light: 0.35, solid: 1 }]);
-    const cut = box * room;
+    view.draw([{ type, position: type === 'd4' ? [0, -0.1, 0.17] : [0, 0, 0], rotation: pose(shapeOf(type)), design, spot: { x: 0, y: 0 }, won: type === 'd4' ? 0 : shapeOf(type).sides.length, light: 0.35, solid: 1 }], true);
+    const cut = canvas.width * 0.206 * room;
     pen.drawImage(canvas, (canvas.width - cut) / 2, (canvas.height - cut) / 2, cut, cut, 0, 0, px, px);
     return photo;
   };

@@ -96,10 +96,10 @@ export interface DieShot { type: DieType; position: Vec3; rotation: Quat; design
 
 /** The drawing side of the dice. */
 export interface DieView {
-  /** Fits the canvas to the table (call before drawing when the table's size may have changed). */
+  /** Measures the table (call before drawing when its size may have changed). */
   resize(): void;
-  /** Draws all these dice (none = an empty canvas). */
-  draw(dice: DieShot[]): void;
+  /** Draws all these dice (none = an empty canvas). `still`: nothing moves any more, so this one picture may take longer and is made as sharp as the screen can show. */
+  draw(dice: DieShot[], still?: boolean): void;
   /** Whether any of a die would be in the picture at a place of its path. */
   inView(position: Vec3, spot: Spot): boolean;
   /** The place at this height over the table that is seen at a point of the screen (-1 to 1, right and up), for a die drawn with the spot in the middle (0, 0). */
@@ -117,7 +117,16 @@ const TILT = (60 * Math.PI) / 180; // it looks down on the table by 60 degrees, 
 /** From the table to the camera, and what is up in the picture. */
 export const TO_CAMERA: Vec3 = [0, Math.sin(TILT), Math.cos(TILT)];
 export const PICTURE_UP: Vec3 = [0, Math.cos(TILT), -Math.sin(TILT)];
-const CELL = 512; // the numbers' picture: 20 squares of 512 pixels, 5 across and 4 down (sharp enough for dice seen up close)
+const CELL = 816; // the numbers' picture: 20 squares of 816 pixels, 5 across and 4 down (as big as fits in 4096 pixels, the most that some phones can take)
+// How many steps the light takes through the resin. While dice move, few are enough and keep it smooth. Lying still, the
+// steps have to be smaller than the thinnest flake, or its edge turns into loose dots.
+const STEPS_MOVING = 26;
+const STEPS_STILL = 96;
+// How many pixels the picture gets per page pixel, at most: moving, and lying still (new phones have 3). The last one only
+// when the whole picture stays under this many pixels, so it's for phones and not for a big, zoomed-in window.
+const DENSE_MOVING = 2;
+const DENSE_STILL = 3;
+const MOST_PIXELS = 6e6;
 
 // Where a point of the table lands on the screen. The camera looks at the spot where the die stops;
 // uCam = [distance, width / height, how far the picture moves right, and up].
@@ -150,6 +159,7 @@ in vec3 vPos; in float vEdge; in vec2 vUv; flat in vec3 vNormal; flat in float v
 uniform mat3 uTurn; uniform vec3 uPos; uniform sampler2D uNumbers; uniform vec2 uWon; // (the number that came up, how lit it is)
 uniform int uResin; uniform vec3 uBlend[3]; uniform vec4 uThick, uFlow, uGlitter; // (see Blend: thickness and gaps; scale, curl, layers, seed; colour and amount)
 uniform vec4 uInk; uniform vec3 uAccent; uniform float uSolid; // (uInk.w: 1 = metal)
+uniform int uSteps; // (see STEPS_MOVING)
 uniform vec4 uTip; // (a D4: the point that is up counts, not a face)
 uniform vec3 uFaces[20]; uniform vec3 uUps[20]; // every face: the way it faces, and the number's top
 uniform vec3 uShape; // how many faces, how far they are from the middle, and how big a face is in the numbers' picture
@@ -175,13 +185,15 @@ vec3 room(vec3 d) {
 vec2 bits(vec3 p, float many, float share, vec3 shape) {
   vec3 q = p * many, cell = floor(q);
   float r = hash(cell + 3.7);
-  if (r > share) return vec2(0.);
+  // Small steps find every speck of glitter, big ones step over about half: fewer of them then, so a die doesn't fill with glitter when it stops.
+  bool speck = shape.x < .3;
+  if (r > share * (speck && uSteps > 50 ? .5 : 1.)) return vec2(0.);
   float own = r / share;
-  vec3 d = fract(q) - .5 - (vec3(hash(cell + 11.), hash(cell + 23.), hash(cell + 37.)) - .5) * .4;
+  vec3 d = fract(q) - .5 - (vec3(hash(cell + 11.), hash(cell + 23.), hash(cell + 37.)) - .5) * (speck ? 1. - 2. * shape.x : .4); // (as far from the middle as still fits, or they stand in rows)
   float a = own * 40., b = own * 97.; // each one lies its own way
   d.xy = mat2(cos(a), -sin(a), sin(a), cos(a)) * d.xy;
   d.yz = mat2(cos(b), -sin(b), sin(b), cos(b)) * d.yz;
-  return vec2(smoothstep(1., .6, length(d / shape)), own);
+  return vec2(smoothstep(1., .8, length(d / shape)), own);
 }
 // What is at a point inside the die: its colour, and (w) how much it blocks the light.
 vec4 medium(vec3 p) {
@@ -240,7 +252,7 @@ void main() {
   float won = uWon.y * (uTip.w > .5 ? smoothstep(.0, .12, dot(vPos, uTip.xyz)) : 1. - step(.5, abs(vNumber - uWon.x)));
   float ink = texture(uNumbers, vUv).a;
   float rim = texture(uNumbers, vUv + vec2(.0011, -.0016)).a - texture(uNumbers, vUv - vec2(.0011, -.0016)).a;
-  float around = smoothstep(0., .6, texture(uNumbers, vUv, 3.5).a);
+  float around = smoothstep(0., .6, texture(uNumbers, vUv, 4.2).a);
 
   vec3 ray = refract(look, n, 1. / 1.45); // the light bends as it goes into the resin
   vec3 c = vec3(0.);
@@ -257,9 +269,11 @@ void main() {
   }
   // Then walk through the resin to there. Each bit of it adds its colour and hides what is behind.
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-  float stride = out1 / 26.;
-  for (int i = 0; i < 26; i++) {
-    vec3 p = vPos + ray * stride * (float(i) + .25 + grain * .5);
+  float stride = out1 / float(uSteps);
+  // (Each pixel starts a little deeper or less deep, or the steps show as rings on the flakes. Big steps: not as much, or that shows as grain.)
+  float spread = uSteps > 50 ? 1. : .5;
+  for (int i = 0; i < uSteps; i++) {
+    vec3 p = vPos + ray * stride * (float(i) + mix(.5, grain, spread));
     vec4 m = medium(p);
     float blocks = 1. - exp(-m.w * stride);
     c += clear * blocks * m.rgb * (.80 + .32 * (uTurn * p).y);
@@ -278,7 +292,7 @@ void main() {
   // The number, pressed into the face (its rim is lit on one side and dark on the other).
   vec3 mirror = uTurn * reflect(look, n);
   float lamp = .80 + .60 * room(uTurn * reflect(look, normalize(n + vNormal * .3 + vec3(rim) * .25))).g;
-  vec3 paint = uInk.rgb * (uInk.w > .5 ? lamp : .86 + .16 * (uTurn * vNormal).y);
+  vec3 paint = uInk.rgb * (uInk.w > .5 ? lamp : .98 + .16 * (uTurn * vNormal).y);
   c = mix(c * (1. - .28 * around), paint * (1. + rim * .35), ink);
   c += won * uAccent * (ink * (uInk.w > .5 ? .5 : .12 * uInk.g) + around * .28 * (1. - ink)); // (black numbers stay black)
 
@@ -288,7 +302,7 @@ void main() {
   float line = bend * (.35 + .65 * max(0., (uTurn * n).y));
   gloss += line * mix(vec3(.20), uAccent, won) * (.8 + won);
   c += gloss;
-  c = c / (1. + max(c - .75, 0.)); // very bright spots roll off softly
+  c = c / (1. + max(c - .75, 0.) * .55); // very bright spots roll off softly
   float cover = max(1. - clear, ink);
   color = vec4(pow(c, vec3(.88)), clamp(cover + dot(gloss, vec3(.33)) + won * around * .3, 0., 1.)) * uSolid;
 }`;
@@ -482,10 +496,13 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   const makeNumbers = (shape: Shape, angular: boolean) => {
     const picture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, picture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawNumbers(shape, angular));
+    // (Only how solid each pixel is gets kept, not its colour: a quarter of the memory.)
+    const sheet = drawNumbers(shape, angular);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, gl.ALPHA, gl.UNSIGNED_BYTE, sheet);
+    sheet.width = sheet.height = 0; // (gives its memory back right away; Safari can be slow with that)
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    if (sharper) gl.texParameteri(gl.TEXTURE_2D, sharper.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    if (sharper) gl.texParameteri(gl.TEXTURE_2D, sharper.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, gl.getParameter(sharper.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     return picture;
   };
   /** What the graphics chip needs for one kind of die, made the first time it's drawn. */
@@ -534,20 +551,28 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
     return [x * LENS * wide * (far - height * S - z * C), height, z];
   };
 
+  /** Gives the canvas as many pixels as the picture needs. (Another size empties it, so this is only done right before drawing.) */
+  const fitCanvas = (still: boolean) => {
+    const [w, h] = [table.clientWidth || 1, table.clientHeight || 1];
+    const screen = window.devicePixelRatio || 1;
+    const sharpest = Math.min(DENSE_STILL, screen);
+    const dense = still && w * h * sharpest ** 2 <= MOST_PIXELS ? sharpest : Math.min(DENSE_MOVING, screen);
+    const [cw, ch] = [Math.round(w * dense), Math.round(h * dense)];
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  };
+
   return {
-    /** Sharp on dense screens (at most 2x). A die is about a fifth of the table's shorter side. */
+    /** A die is about a fifth of the table's shorter side. */
     resize() {
       const w = table.clientWidth || 1;
       const h = table.clientHeight || 1;
-      const dense = Math.min(2, window.devicePixelRatio || 1);
-      const [cw, ch] = [Math.round(w * dense), Math.round(h * dense)];
-      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
       wide = w / h;
       far = h / Math.max(88, Math.min(220, Math.min(w, h) * 0.21)) / LENS;
     },
     /** One picture: every die's shadow on the table first, then the dice over them. */
-    draw(dice) {
+    draw(dice, still = false) {
       if (gl.isContextLost()) return; // (the roll itself just goes on)
+      fitCanvas(still);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -578,6 +603,7 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
           gl.uniform3f(at('uShape'), shape.faces.length, shape.rest, faceScale(shape));
           const tip = d.type === 'd4' ? shape.sides.find((f) => f.number === d.won) : null;
           gl.uniform4f(at('uTip'), ...(tip?.normal || [0, 0, 0]), tip ? 1 : 0);
+          gl.uniform1i(at('uSteps'), still ? STEPS_STILL : STEPS_MOVING);
           gl.uniform1i(at('uResin'), d.design.resin);
           const b = d.design.blend;
           if (b) {
