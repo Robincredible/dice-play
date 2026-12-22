@@ -11,6 +11,8 @@ export const SCENERIES = [
   { id: 'town', name: 'Town' },
   { id: 'dungeon', name: 'Dungeon' },
   { id: 'temple', name: 'Temple' },
+  { id: 'table', name: 'Table' },
+  { id: 'tavern', name: 'Tavern' },
 ] as const;
 /** The name a scenery is saved and filed under. */
 export type SceneryId = (typeof SCENERIES)[number]['id'];

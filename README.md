@@ -6,7 +6,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
 - **18 looks**, from Confetti to Mystic, drawn by the graphics chip.
-- **Six sceneries** behind the dice: the default game table, a map, a forest, a town, a dungeon and a temple.
+- **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation, and whatever lands on top is the result. The tests check this for every die.
 - **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
@@ -60,7 +60,7 @@ A roll goes through the files in this order:
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
 | `scripts/make-pictures.mjs` | Makes the little dice pictures and the icons from the real 3D dice |
-| `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the five drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
+| `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
 | `test/dice.test.ts` | The tests |
 
