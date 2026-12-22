@@ -96,6 +96,14 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-extra button:disabled { opacity: .4; cursor: default; }
 .dice-choose .dice-go { display: block; margin: 8px auto 6px; padding: 5px 16px; border-radius: 6px; background: #e50914; color: #fff; font-size: 13px; font-weight: 700; }
 .dice-choose .dice-go:hover { background: #f6121d; }
+/* With several dice: which of them the look is for. */
+.dice-which { display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 8px; }
+.dice-which[hidden], .dice-which [hidden] { display: none; }
+.dice-choose .dice-which button { height: 32px; min-width: 32px; padding: 1px; border-radius: 16px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, .09); touch-action: manipulation; }
+.dice-choose .dice-which button:first-child { padding: 0 10px; }
+.dice-choose .dice-which button:hover { background: rgba(255, 255, 255, .22); }
+.dice-choose .dice-which [aria-pressed="true"] { background: #fff; color: #14101c; }
+.dice-which img { display: block; width: 28px; height: 28px; margin: auto; }
 .dice-pick { display: grid; grid-template-columns: repeat(6, 38px); justify-content: center; margin: 4px 0 0; }
 .dice-pick button { width: 38px; height: 38px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
 .dice-pick img { width: 30px; height: 30px; border-radius: 50%; transition: transform .15s; }
@@ -140,10 +148,12 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 @media (min-width: 901px), (max-height: 620px) and (orientation: landscape) {
   .dice-cards { top: 0; bottom: 0; align-items: center; justify-content: flex-end; padding-right: calc(24px + var(--safe-right)); }
 }
-/* A phone on its side has little height: a smaller choice of looks. */
+/* A phone on its side has little height: the looks stand in two rows instead of three. */
 @media (max-height: 620px) and (orientation: landscape) {
-  .dice-pick { grid-template-columns: repeat(6, 34px); margin-top: 0; }
-  .dice-pick button { width: 34px; height: 34px; }
+  .dice-which { margin-top: 0; }
+  .dice-pick { grid-template-columns: repeat(9, 31px); margin-top: 0; }
+  .dice-pick button { width: 31px; height: 34px; }
+  .dice-pick img { width: 28px; height: 28px; }
   .dice-pick span { padding-top: 0; }
 }
 @media (max-width: 640px) { .dice-said b { font-size: 34px; } .dice-said span { font-size: 15px; } }
