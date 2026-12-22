@@ -3,16 +3,16 @@
 // scripts/make-sceneries.mjs, which are only downloaded when somebody chooses them. The choice is
 // remembered in this browser.
 
-/** The sceneries to choose from. The first one has no picture of its own: it's the page as it always was. */
+/** The sceneries to choose from. The first one has no picture of its own: it's the page as it always was. `edge` is the average colour along the top of the picture, for an iPhone's status bar. */
 export const SCENERIES = [
-  { id: 'default', name: 'Default' },
-  { id: 'map', name: 'Map' },
-  { id: 'forest', name: 'Forest' },
-  { id: 'town', name: 'Town' },
-  { id: 'dungeon', name: 'Dungeon' },
-  { id: 'temple', name: 'Temple' },
-  { id: 'table', name: 'Table' },
-  { id: 'tavern', name: 'Tavern' },
+  { id: 'default', name: 'Default', edge: '#190f27' },
+  { id: 'map', name: 'Map', edge: '#906033' },
+  { id: 'forest', name: 'Forest', edge: '#154031' },
+  { id: 'town', name: 'Town', edge: '#34202d' },
+  { id: 'dungeon', name: 'Dungeon', edge: '#1d1819' },
+  { id: 'temple', name: 'Temple', edge: '#312b24' },
+  { id: 'table', name: 'Table', edge: '#322117' },
+  { id: 'tavern', name: 'Tavern', edge: '#22120c' },
 ] as const;
 /** The name a scenery is saved and filed under. */
 export type SceneryId = (typeof SCENERIES)[number]['id'];
@@ -49,6 +49,9 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
     for (const b of panel.querySelectorAll<HTMLElement>('[data-scenery]')) b.setAttribute('aria-pressed', String(b.dataset.scenery === chosen));
   };
 
+  /** Gives an iPhone's status bar the colour of the scenery below it (.top-edge in styles.css says how). */
+  const colourEdge = (id: SceneryId) => document.documentElement.style.setProperty('--top-edge', SCENERIES.find((s) => s.id === id)!.edge);
+
   /** Opens or closes the choice. Its little pictures are loaded the first time. */
   const toggle = (on: boolean) => {
     panel.hidden = !on;
@@ -71,6 +74,7 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
     const old = [...room.children];
     if (id === 'default') {
       for (const x of old) leave(x);
+      colourEdge(id);
       return;
     }
     const picture = document.createElement('picture');
@@ -85,6 +89,7 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
     }
     if (chosen !== id) return; // (another one was chosen while this one loaded)
     room.append(picture);
+    colourEdge(id);
     for (const x of old) leave(x, 700); // (once the new one covers it)
   }
 
