@@ -708,7 +708,7 @@ export function blend(a: Quat, b: Quat, m: number): Quat {
 }
 
 /** The shortest turn from direction a to direction b (`axis`: what to turn around when they are opposite). */
-function turnTo(a: Vec3, b: Vec3, axis: Vec3): Quat {
+export function turnTo(a: Vec3, b: Vec3, axis: Vec3): Quat {
   const c = cross(a, b);
   return dot(a, b) < -0.9999 ? [...axis, 0] : unitQuat([c[0], c[1], c[2], 1 + dot(a, b)]);
 }

@@ -9,7 +9,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
-- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll and gravity on a phone (tilt it, and the dice roll to the lower side), and a list of your last 20 rolls.
+- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), and a list of your last 20 rolls.
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
@@ -25,7 +25,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
-| Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once, then tilt. The dice roll to the lower side, and when they lie still again that is a new roll. Held as it is, or laid flat, nothing moves |
+| Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone and they roll to the lower side, or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
@@ -63,8 +63,8 @@ A roll goes through the files in this order:
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
 | `src/scenery.ts` | The choice of background, and the matching colour of an iPhone's status bar |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
-| `src/tumble.ts` | Moves the dice when the phone is tilted |
-| `src/tilt.ts` | Tells which side of the phone is the lowest, and when it was really tilted |
+| `src/tumble.ts` | Drops the dice and moves them when the phone is tilted or flicked |
+| `src/tilt.ts` | Tells which side of the phone is the lowest, and when it was really tilted or flicked |
 | `src/shake.ts` | Tells when a phone is shaken |
 | `src/sensor.ts` | The switch for those two, which asks for the phone's motion sensor |
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |

@@ -2,11 +2,11 @@
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
+import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
 import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
-import { leanOf, tipped } from '../src/tilt.ts';
+import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
 import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
@@ -190,6 +190,51 @@ test('a tilted die is fair, also when it always starts from the same number and 
   }
 });
 
+test('dice held up close fall straight down first, then go where the phone is flicked, and are fair', () => {
+  const random = seeded(33);
+  for (const [type, many] of ALL) {
+    const counts = new Array<number>(many + 1).fill(0);
+    let went = 0;
+    for (let i = 0; i < many * 30; i++) {
+      const from: Motion = { position: [0, 11, 4], velocity: [0, 0, 0], spin: [0, 0, 0], rotation: [0, 0, 0, 1] };
+      const table = makeTumble([{ type, motion: from, rests: true, onto: [0, shapeOf(type).rest, 0] }], PHONE, { x: 0, z: 0 }, random);
+      const die = table.dice[0]!;
+      if (i % 2) table.flick({ x: 0.6, z: 0 });
+      let t = 0;
+      while (!table.still()) {
+        const high = die.motion().position[1] > 3;
+        table.go(1 / 60, { x: 0, z: 0 });
+        t += 1 / 60;
+        if (high) assert.ok(Math.abs(die.motion().position[0]) < 1e-9, 'straight down');
+        assert.ok(t > 0.3 || !die.rests(), 'it takes a moment');
+        assert.ok(t < 30, 'it stops');
+      }
+      counts[die.number()]!++;
+      if (i % 2) went += die.motion().position[0];
+      endsWell(type, { number: die.number(), seconds: 0, at: () => die.motion() } as unknown as Roll);
+    }
+    assert.ok(went / (many * 15) > 1, `${type} goes the way of the flick`);
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('a flick is a quick jerk or turn of the wrist, and its way back is not another one', () => {
+  /** The flicks in one second, when the phone leans and moves along x like this. */
+  const flicks = (lean: (t: number) => number, jerk: (t: number) => number = () => 0) => {
+    const spot = makeFlickSpotter();
+    const out: number[] = [];
+    for (let i = 0; i < 60; i++) for (const way of [spot.leaned({ x: lean(i / 60), z: 0 }, (i * 1000) / 60), spot.jerked({ x: jerk(i / 60), z: 0 }, (i * 1000) / 60)]) if (way) out.push(Math.sign(way.x));
+    return out;
+  };
+  /** A wrist that turns to the right and back in a quarter of a second. */
+  const wrist = (t: number) => (t > 0.2 && t < 0.45 ? 0.45 * Math.sin(((t - 0.2) / 0.25) * Math.PI) : 0);
+  assert.deepEqual(flicks(wrist), [1]);
+  assert.deepEqual(flicks((t) => -wrist(t)), [-1]);
+  assert.deepEqual(flicks(() => 0, (t) => (t > 0.2 && t < 0.3 ? 11 : t > 0.3 && t < 0.4 ? -11 : 0)), [1], 'a jerk to the right');
+  assert.deepEqual(flicks((t) => Math.min(0.5, t)), [], 'a calm tilt');
+  assert.deepEqual(flicks(() => 0, (t) => 5 * Math.sin(t * 12)), [], 'walking');
+});
+
 test('the lean follows the phone, also when the page is turned on it, and only a real tilt counts', () => {
   /** Rounds a lean, so it can be compared. (Adding 0 makes a zero of minus zero.) */
   const lean = (beta: number, gamma: number, turned: number) => { const { x, z } = leanOf(beta, gamma, turned); return [Math.round(x * 100) / 100 + 0, Math.round(z * 100) / 100 + 0]; };
@@ -282,6 +327,7 @@ test('a shake is a few hard swings back and forth, not a bump or a walk', () => 
   /** Swinging back and forth: how hard, and how often a second. */
   const swing = (hard: number, often: number) => (t: number) => hard * Math.sin(2 * Math.PI * often * t);
   assert.equal(shakes(1, swing(22, 4)), 1);
+  assert.equal(shakes(1, swing(10, 4)), 1, 'a light one');
   assert.equal(shakes(10, swing(6, 2)), 0, 'walking');
   assert.equal(shakes(3, (t) => (t < 0.1 ? 40 : 0)), 0, 'one bump');
   assert.equal(shakes(3, (t) => (t < 0.1 ? 30 : t < 0.2 ? -30 : 0)), 0, 'picked up and stopped');
