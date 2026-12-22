@@ -32,6 +32,12 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 @keyframes fire { 0% { opacity: .72; } 35% { opacity: .95; } 55% { opacity: .8; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .room::after { animation: none; } }
 
+/* The colour of an iPhone's status bar (the strip with the clock) when the page is opened from the home screen. iOS looks for
+   something fixed at the very top of the page and as wide as the page, and gives the status bar its background colour; when it
+   finds nothing, it blurs the top of the page instead. So this strip must stay in front, and higher than 10px. It can't be seen:
+   the background is only painted inside its text, and it has none. src/scenery.ts sets the colour that fits the scenery. */
+.top-edge { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: 12px; pointer-events: none; background-color: var(--top-edge, #190f27); -webkit-background-clip: text; background-clip: text; }
+
 /* A chosen scenery (src/scenery.ts) covers all of that. */
 .room picture { position: absolute; inset: 0; z-index: 1; transition: opacity .6s; animation: hint .6s both; }
 .room picture.gone { opacity: 0; animation: none; }

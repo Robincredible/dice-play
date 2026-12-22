@@ -59,7 +59,7 @@ A roll goes through the files in this order:
 | `src/history.ts` | The list of recent rolls |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
-| `src/scenery.ts` | The choice of background |
+| `src/scenery.ts` | The choice of background, and the matching colour of an iPhone's status bar |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
 | `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |
@@ -72,7 +72,7 @@ A roll goes through the files in this order:
 
 To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (its first lines say how).
 
-To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts`, then run `scripts/make-sceneries.mjs`.
+To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts` (with `edge`, the average colour along its top), then run `scripts/make-sceneries.mjs`.
 
 ## Fonts
 
