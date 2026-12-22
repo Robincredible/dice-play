@@ -78,7 +78,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   if (count) {
-    console.error(`\n${count} function${count > 1 ? "s" : ""} or file without a comment. Every function gets one (see CLAUDE.md).`);
+    console.error(`\n${count} function${count > 1 ? "s" : ""} or file without a comment. Every function gets one.`);
     process.exit(1);
   }
   console.log('Every function has a comment.');
