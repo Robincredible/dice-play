@@ -5,7 +5,7 @@
 A web page with 3D dice to roll, grab and throw. There is no server and no framework: it is plain TypeScript, compiled to a handful of files that any website host can serve.
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
-- **18 looks**, from Confetti to Mystic, drawn by the graphics chip. Every die can have its own.
+- **22 looks**, from Confetti to Stardust, drawn by the graphics chip. Every die can have its own.
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
