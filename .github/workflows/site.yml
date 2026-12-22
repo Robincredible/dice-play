@@ -22,6 +22,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      # Opens the page in a real browser and plays with it (test/browser).
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && !github.event.repository.private
         with:

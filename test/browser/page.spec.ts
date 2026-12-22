@@ -1,0 +1,79 @@
+// The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result, and
+// changes the look and the scenery. The rules of the dice are tested in dice.test.ts; this is only about the page.
+// It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
+import { expect, test, type Page } from '@playwright/test';
+
+/** Waits until the dice lie still with a result, and gives the big number and the small ones under it (every die, then the bonus). */
+async function result(page: Page) {
+  const said = page.locator('.dice-card.on .dice-said');
+  await expect(said).toBeVisible();
+  const each = await page.locator('.dice-card .dice-each b').allTextContents();
+  return { total: Number(await said.locator('b').textContent()), each: each.map((n) => Number(n.replace('+', ''))) };
+}
+
+/** Takes a picture of only the dice, or of nothing at all, once nothing moves any more: two pictures in a row are the same. */
+async function picture(page: Page, what: 'dice' | 'nothing') {
+  /** Hides everything on the page but the dice (or those too), or shows it all again. */
+  const hide = (on: boolean) => page.evaluate(([on, dice]) => {
+    document.body.style.visibility = on ? 'hidden' : '';
+    document.querySelector<HTMLElement>('.dice-canvas')!.style.visibility = on && dice ? 'visible' : '';
+  }, [on, what === 'dice']);
+  await hide(true);
+  let last = await page.screenshot();
+  await expect(async () => {
+    const before = last;
+    last = await page.screenshot();
+    expect(last.equals(before)).toBe(true);
+  }).toPass({ timeout: 30_000 });
+  await hide(false);
+  return last;
+}
+
+test('a visitor can roll the dice, and change their look and the scenery', async ({ page, isMobile }) => {
+  // Everything the browser complains about: errors in the code, and files that don't load.
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
+
+  await test.step('roll the first die', async () => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Tap to roll' }).click();
+    const { total } = await result(page);
+    expect(total).toBeGreaterThanOrEqual(1);
+    expect(total).toBeLessThanOrEqual(20);
+  });
+
+  await test.step('roll D20 + D6 + 1, and check that it adds up', async () => {
+    await page.getByRole('button', { name: 'Add a D6' }).click();
+    await page.getByRole('button', { name: 'Bonus 1 higher' }).click();
+    await page.getByRole('button', { name: 'Roll D20 + D6 + 1' }).click();
+    await expect(page.locator('.dice-said')).toHaveCount(0); // (the old result goes away)
+    const { total, each } = await result(page);
+    expect(each).toHaveLength(3);
+    expect(each[0]! + each[1]! + each[2]!).toBe(total);
+    expect(each[2]).toBe(1);
+  });
+
+  await test.step('change the look', async () => {
+    const looks = page.getByRole('group', { name: 'Choose the look of your dice' });
+    if (isMobile) { // (on a phone they are hidden until you ask for them)
+      await expect(looks).toBeHidden();
+      await page.getByRole('button', { name: 'Looks', exact: true }).click();
+    }
+    // (Opening the looks also moves the dice, so the first picture is taken after that.)
+    const before = await picture(page, 'dice');
+    expect(before.equals(await picture(page, 'nothing')), 'no dice are drawn').toBe(false);
+    await looks.getByRole('button', { name: 'Ember', exact: true }).click();
+    expect(before.equals(await picture(page, 'dice')), 'the dice still look the same').toBe(false);
+  });
+
+  await test.step('change the scenery', async () => {
+    await page.getByRole('button', { name: 'Scenery' }).click();
+    await page.getByRole('button', { name: 'Forest' }).click();
+    await expect(page.locator('.room img')).toHaveAttribute('src', 'scenery/forest-wide.webp');
+    await expect(page.getByRole('button', { name: 'Forest' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  expect(problems).toEqual([]);
+});

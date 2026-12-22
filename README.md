@@ -44,6 +44,8 @@ Then open http://localhost:4321. After changing something in `src`, stop it with
 
 `npm test` checks the types, the dice's fairness, and that every function has a comment.
 
+`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look and changes the scenery. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
+
 Want to change something, or make your own version? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
 ## How the code works
@@ -76,6 +78,7 @@ A roll goes through the files in this order:
 | `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
 | `test/dice.test.ts` | The tests of the dice and of the small choices the page makes |
+| `test/browser/page.spec.ts` | The browser check: whether the page works for a visitor. `playwright.config.ts` says how it runs |
 | `test/serve.test.ts` | The tests of that small web server |
 
 To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (its first lines say how).

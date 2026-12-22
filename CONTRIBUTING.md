@@ -7,7 +7,7 @@ You're welcome to copy this page, change it, and suggest your change. You can't 
 1. Press **Fork** at the top of [the repository](https://github.com/Robincredible/polydice-goblin). That makes your own copy.
 2. Download your copy, and run it as the [README](README.md#run-it-on-your-computer) says. It also explains [how the code works](README.md#how-the-code-works).
 3. Make your change on a new branch.
-4. Run `npm test`. GitHub runs the same tests on your pull request.
+4. Run `npm test`, and `npm run test:browser` if you changed the page itself. GitHub runs both on your pull request.
 5. Open a pull request that says what changes for somebody who rolls the dice. For something you can see, add a picture.
 
 Your change will be under the same [MIT License](LICENSE) as the rest.
