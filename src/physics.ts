@@ -1,7 +1,8 @@
-// The dice's physics: the shape of each die, which number is on which face, and the throw itself.
+// The dice's physics: the shape of each die, which number is on which face, and the throw itself,
+// in which several dice also bump into each other.
 //
-// A whole roll is worked out up front, in a few milliseconds, before anything is drawn. The
-// result is a "recording" (where the die is at every 1/120 s, and when it hits the table), which
+// A whole roll is worked out up front, before anything is drawn. The
+// result is a "recording" (where each die is at every 1/120 s, and when it hits something), which
 // table.ts then plays back. That keeps the picture and the sounds exactly in step, and a slow
 // device drops pictures instead of changing the roll. No drawing or browser code in here, so the
 // tests can run it too.
@@ -60,6 +61,10 @@ export interface Shape {
   sides: Side[];
   /** How far every face is from the middle, which is the die's height when it lies still. */
   rest: number;
+  /** How far its corners are from the middle at most. */
+  reach: number;
+  /** Which ways its edges run (parallel ones once). */
+  edges: Vec3[];
   /** How hard it is to spin. */
   inertia: number;
   /** Every way to turn it so that it looks the same, apart from its numbers. */
@@ -125,6 +130,16 @@ function findFaces(corners: Vec3[]): { corners: Vec3[]; normal: Vec3 }[] {
     const angle = (c: Vec3) => (Math.atan2(dot(c, y), dot(c, x)) + 2 * Math.PI + 1e-9) % (2 * Math.PI);
     out.push({ normal, corners: on.sort((p, q) => angle(p) - angle(q)) });
   }
+  return out;
+}
+
+/** The ways a die's edges run; of parallel ones only one. */
+function findEdges(faces: { corners: Vec3[] }[]): Vec3[] {
+  const out: Vec3[] = [];
+  for (const f of faces) f.corners.forEach((c, i) => {
+    const way = unit(addScaled(f.corners[(i + 1) % f.corners.length]!, c, -1));
+    if (!out.some((e) => Math.abs(dot(e, way)) > 0.9999)) out.push(way);
+  });
   return out;
 }
 
@@ -199,6 +214,8 @@ function makeShape(type: DieType): Shape {
   const flat = findFaces(corners);
   const rest = dot(flat[0]!.normal, flat[0]!.corners[0]!);
   const turns = findTurns(corners);
+  const edges = findEdges(flat);
+  const reach = Math.max(...corners.map((c) => Math.hypot(...c)));
   // (Solid dice of weight 1. The two D10s are not the same around every axis: about the middle of it.)
   const inertia = { d4: 0.167, d6: 0.259, d8: 0.233, d10: 0.25, d100: 0.25, d12: 0.268, d20: 0.2894 }[type];
   if (type === 'd4') {
@@ -211,7 +228,7 @@ function makeShape(type: DieType): Shape {
       const side = unit(addScaled(front, normal, -dot(front, normal)));
       return { number: i + 1, normal, up: [-side[0], -side[1], -side[2]] };
     });
-    return { type, corners, faces, sides, rest, inertia, turns };
+    return { type, corners, faces, sides, rest, reach, edges, inertia, turns };
   }
   const numbers = type === 'd20' ? numberD20(flat) : numberOthers(type, flat);
   const faces = flat.map((f, i): Face => {
@@ -222,7 +239,7 @@ function makeShape(type: DieType): Shape {
     const up = unit(addScaled(top, f.normal, -dot(top, f.normal)));
     return { ...f, up, numbers: [{ number: numbers[i]!, toward: null }] };
   });
-  return { type, corners, faces, sides: faces.map((f) => ({ number: f.numbers[0]!.number, normal: f.normal, up: f.up })), rest, inertia, turns };
+  return { type, corners, faces, sides: faces.map((f) => ({ number: f.numbers[0]!.number, normal: f.normal, up: f.up })), rest, reach, edges, inertia, turns };
 }
 
 const made = new Map<DieType, Shape>();
@@ -256,28 +273,39 @@ export function topSide(shape: Shape, q: Quat): Side {
 
 // ---------------------------------------------------------------- the throw
 
-/** One hit on the table: when (seconds), how hard (0 to 1) and where (x). */
-export interface Impact { t: number; force: number; x: number }
+/** One hit: when (seconds), how hard (0 to 1), where (x), and whether it was against another die instead of the table. */
+export interface Impact { t: number; force: number; x: number; dice: boolean }
+/** How a die moves at one moment: where it is, how fast it moves and spins, and how it's turned. */
+export interface Motion { position: Vec3; velocity: Vec3; spin: Vec3; rotation: Quat }
 /** A finished roll: what came up, how long it took, where the die was all along, and its hits. */
 export interface Roll {
   number: number;
   seconds: number;
-  /** Where the die is at t seconds (it ends lying still at 0, 0; one thrown by hand, wherever it rolled). */
+  /** Where the die is at t seconds (rolled alone it ends lying still at 0, 0; otherwise wherever it rolled). */
   at(t: number): { position: Vec3; rotation: Quat };
+  /** The same with its speed and spin, so that the roll can go on from there with another die on the table. */
+  motion(t: number): Motion;
   impacts: Impact[];
-  /** When it first touches the table. */
+  /** When it first touches the table or another die. */
   touches: number;
+  /** Whether it moved at all (one that lay there may never be hit). */
+  moved: boolean;
 }
 
 const STEP = 1 / 240; // seconds per physics step
 const KEEP = 2; // every 2nd step is kept in the recording (120 a second)
+const RATE = 1 / (STEP * KEEP);
 const GRAVITY = 42;
-const BOUNCE = 0.42; // how much speed a hit gives back
+const BOUNCE = 0.42; // how much speed a hit on the table gives back
 const GRIP = 0.38; // friction with the table
+const DICE_BOUNCE = 0.55; // the same between two dice: hard plastic bounces better than a die on a table,
+const DICE_GRIP = 0.12; // and is smoother
+const SOFT = 0.25; // the edges of the table are this soft
 const MAX_SECONDS = 5;
+const MAX_SECONDS_GROUP = 8; // (several dice keep each other going a bit longer)
+const TIRED = 2.2; // from this many seconds on, dice thrown together slow down sooner
+const QUIET = 24; // a die that hardly moves for this many steps has stopped
 
-/** How a die leaves the hand: where it is, how fast it moves and spins, and how it's turned. */
-export interface Launch { position: Vec3; velocity: Vec3; spin: Vec3; rotation: Quat }
 /** An edge of the table, seen from above: the die's middle stays where x·nx + z·nz is at most `far`. */
 export interface Wall { nx: number; nz: number; far: number }
 
@@ -287,9 +315,8 @@ function randomRotation(random: () => number): Quat {
   return [Math.sqrt(1 - a) * Math.sin(b), Math.sqrt(1 - a) * Math.cos(b), Math.sqrt(a) * Math.sin(c), Math.sqrt(a) * Math.cos(c)];
 }
 
-/** A throw by the app itself (a press on the button): the die comes flying in from behind the viewer. */
-function launchFromBehind(random: () => number, speed: number): Launch {
-  const heading = (random() - 0.5) * 1.2; // up to about 35 degrees left or right
+/** A throw by the app itself (a press on the button): the die comes flying in from behind the viewer. `heading`: how far to the right it goes, as an angle. */
+function launchFromBehind(random: () => number, speed: number, heading = (random() - 0.5) * 1.2): Motion {
   const go = speed * (0.92 + random() * 0.16);
   return {
     position: [0, 3.2 + random(), 0],
@@ -300,109 +327,321 @@ function launchFromBehind(random: () => number, speed: number): Launch {
   };
 }
 
+/** One die that takes part in a throw. A die that is `lying` starts still and stays on its side: a hit pushes it over the table, but its number doesn't change. */
+interface Player { shape: Shape; start: Motion; lying?: boolean }
+
+/** A die during the throw: how it moves now, and what is written down about it. */
+interface Body {
+  shape: Shape;
+  lying: boolean;
+  pos: Vec3; vel: Vec3; rot: Quat; spin: Vec3;
+  /** Its corners as it's turned now, seen from its middle. */
+  corners: Vec3[];
+  /** For how many steps it has hardly moved; once it has stopped it `rests` until something hits it. */
+  still: number;
+  rests: boolean;
+  /** Still on its way in from outside the table's edges. */
+  coming: boolean;
+  /** For how many steps it has been leaning on another die. */
+  leaning: number;
+  /** The recording, and the moment in it when the die stopped. */
+  path: Motion[];
+  end: number;
+  impacts: Impact[];
+  touches: number;
+  moved: boolean;
+}
+
+/** Where two dice touch: the direction from a to b, how deep they are in each other, and the place. */
+interface Contact { normal: Vec3; depth: number; place: Vec3 }
+
+/** The corners (from the middle of the page) of a die that reach furthest in a direction: one, or all of an edge or face. */
+function furthest(b: Body, way: Vec3, room: number): Vec3[] {
+  const most = Math.max(...b.corners.map((c) => dot(c, way)));
+  return b.corners.filter((c) => dot(c, way) > most - room).map((c) => addScaled(b.pos, c, 1));
+}
+/** The point in the middle of some points. */
+const middleOf = (points: Vec3[]): Vec3 => points.reduce((sum, p) => addScaled(sum, p, 1 / points.length), [0, 0, 0] as Vec3);
+
 /**
- * Works out one throw: the die flies, bounces, tumbles and comes to rest.
- * Each step moves the die a little, then every corner that is in the table pushes back: up, so it
- * bounces, and against its sliding, so it starts to roll. With `walls` it also bounces off the
- * edges of the table and its places are the real ones; without, the whole path is moved so that it
- * ends in the middle. Null when it hasn't stopped in time.
+ * Whether two dice touch, and where. If any direction exists in which there is a gap between them,
+ * they don't. For shapes like these it's enough to look along the way each face looks, and at a right
+ * angle to an edge of each. If there is a gap nowhere, the direction in which they are the least
+ * deep in each other is the one they push each other away in.
  */
-function throwOnce(shape: Shape, launch: Launch, walls?: Wall[]): Roll | null {
-  const { corners: CORNERS, inertia: INERTIA } = shape;
-  let { position: pos, velocity: vel, rotation: rot, spin } = launch;
-
-  const path: { p: Vec3; q: Quat }[] = [];
-  const impacts: Impact[] = [];
-  let still = 0;
-  let touches = 0;
-  for (let i = 0; still < 24; i++) {
-    if (i * STEP > MAX_SECONDS) return null;
-    if (i % KEEP === 0) path.push({ p: pos, q: rot });
-    vel = [vel[0], vel[1] - GRAVITY * STEP, vel[2]];
-
-    // The corners touching the table, and how fast each should leave it (its bounce).
-    const touching = CORNERS.map((c) => rotate(rot, c)).filter((r) => pos[1] + r[1] < 0.004).map((r) => {
-      const down = addScaled(vel, cross(spin, r), 1)[1];
-      return { r, leave: down < -1.2 ? -down * BOUNCE : 0, push: 0 };
-    });
-    if (touching.length) touches ||= i * STEP;
-    let hit = 0;
-    for (let round = 0; round < 6; round++) for (const c of touching) {
-      // Up: enough push that the corner stops going down (or bounces), never pulling it down.
-      const v = addScaled(vel, cross(spin, c.r), 1);
-      const lever = cross(c.r, [0, 1, 0]);
-      const push = Math.max(0, c.push + (c.leave - v[1]) / (1 + dot(lever, lever) / INERTIA));
-      const more = push - c.push;
-      c.push = push;
-      hit += more;
-      vel = [vel[0], vel[1] + more, vel[2]];
-      spin = addScaled(spin, lever, more / INERTIA);
-      // Sideways: friction slows the corner's sliding, by at most GRIP times the push up.
-      const s = addScaled(vel, cross(spin, c.r), 1);
-      const slide = Math.hypot(s[0], s[2]);
-      if (slide < 1e-6) continue;
-      const back: Vec3 = [-s[0] / slide, 0, -s[2] / slide];
-      const turn = cross(c.r, back);
-      const rub = Math.min(slide / (1 + dot(turn, turn) / INERTIA), (GRIP * c.push) / 2);
-      vel = addScaled(vel, back, rub);
-      spin = addScaled(spin, turn, rub / INERTIA);
-    }
-    if (hit > 1.1) impacts.push({ t: i * STEP, force: Math.min(1, hit / 16), x: pos[0] });
-
-    // At an edge of the table it bounces back like off a wall, and its spin turns along. (A die let
-    // go beyond the edge glides back in.)
-    for (const w of walls || []) {
-      const over = pos[0] * w.nx + pos[2] * w.nz - w.far;
-      if (over <= 0) continue;
-      const out = vel[0] * w.nx + vel[2] * w.nz;
-      if (out > 0) {
-        vel = [vel[0] - 1.55 * out * w.nx, vel[1], vel[2] - 1.55 * out * w.nz];
-        spin = [vel[2] * 0.7, spin[1] * 0.6, -vel[0] * 0.7];
-        if (out > 1.5) impacts.push({ t: i * STEP, force: Math.min(1, out / 20), x: pos[0] });
-      }
-      const back = Math.min(over, 14 * STEP);
-      pos = [pos[0] - back * w.nx, pos[1], pos[2] - back * w.nz];
-    }
-
-    // Move and turn by this step's speed, then lift the die out of the table if it sank in.
-    pos = addScaled(pos, vel, STEP);
-    const [sx, sy, sz] = spin;
-    const d = mulQuat([sx, sy, sz, 0], rot);
-    rot = unitQuat([rot[0] + d[0] * STEP / 2, rot[1] + d[1] * STEP / 2, rot[2] + d[2] * STEP / 2, rot[3] + d[3] * STEP / 2]);
-    const lowest = Math.min(...CORNERS.map((c) => pos[1] + rotate(rot, c)[1]));
-    if (lowest < 0) pos = [pos[0], pos[1] - lowest, pos[2]];
-    spin = [sx * 0.9992, sy * 0.997, sz * 0.9992];
-
-    const quiet = Math.hypot(...vel) < 0.25 && Math.hypot(...spin) < 0.3 && rotate(rot, topSide(shape, rot).normal)[1] > 0.999;
-    still = quiet ? still + 1 : 0;
+function touch(a: Body, b: Body): Contact | null {
+  const apart = addScaled(b.pos, a.pos, -1);
+  const reach = a.shape.reach + b.shape.reach;
+  if (dot(apart, apart) > reach * reach) return null;
+  let depth = Infinity;
+  let normal: Vec3 = [0, 1, 0];
+  let face: Body | null = null;
+  // Straight out of every face of one die: how far does the other one's nearest corner come in?
+  for (const [one, other, sign] of [[a, b, 1], [b, a, -1]] as const) for (const f of one.shape.faces) {
+    const n = rotate(one.rot, f.normal);
+    const middle = dot(apart, n) * sign;
+    if (middle < 0) continue; // (a face on the far side)
+    let nearest = Infinity;
+    for (const c of other.corners) nearest = Math.min(nearest, dot(c, n));
+    const deep = one.shape.rest - middle - nearest;
+    if (deep <= 0) return null;
+    if (deep < depth) { depth = deep; normal = [n[0] * sign, n[1] * sign, n[2] * sign]; face = one; }
   }
+  // Edge against edge. (A face wins when it's close, because its direction is steadier.)
+  const others = b.shape.edges.map((e) => rotate(b.rot, e));
+  for (const edge of a.shape.edges) {
+    const e = rotate(a.rot, edge);
+    for (const o of others) {
+      let n = cross(e, o);
+      const long = Math.hypot(n[0], n[1], n[2]);
+      if (long < 0.05) continue; // (as good as parallel: the faces have looked there)
+      const s = (dot(n, apart) < 0 ? -1 : 1) / long;
+      n = [n[0] * s, n[1] * s, n[2] * s];
+      let [most, least] = [-Infinity, Infinity];
+      for (const c of a.corners) most = Math.max(most, dot(c, n));
+      for (const c of b.corners) least = Math.min(least, dot(c, n));
+      const deep = most - least - dot(apart, n);
+      if (deep <= 0) return null;
+      if (deep < depth * 0.95 - 0.002) { depth = deep; normal = n; face = null; }
+    }
+  }
+  const back: Vec3 = [-normal[0], -normal[1], -normal[2]];
+  if (face) return { normal, depth, place: middleOf(face === a ? furthest(b, back, 0.03) : furthest(a, normal, 0.03)) };
+  // Two edges touch where they come closest to each other.
+  const [p, q] = [furthest(a, normal, 1e-4), furthest(b, back, 1e-4)];
+  if (p.length !== 2 || q.length !== 2) return { normal, depth, place: middleOf([middleOf(p), middleOf(q)]) };
+  const [u, v, w] = [addScaled(p[1]!, p[0]!, -1), addScaled(q[1]!, q[0]!, -1), addScaled(p[0]!, q[0]!, -1)];
+  const [uu, uv, vv, uw, vw] = [dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)];
+  const along = Math.max(0, Math.min(1, (uv * vw - vv * uw) / (uu * vv - uv * uv || 1)));
+  return { normal, depth, place: addScaled(p[0]!, u, along) };
+}
 
+/** How easily a push at `r` (from the die's middle) in direction `n` moves a die. A lying one only slides and turns on the table, and one that rests doesn't move. */
+function ease(b: Body, r: Vec3, n: Vec3): number {
+  if (b.rests) return 0;
+  const lever = cross(r, n);
+  return b.lying ? n[0] * n[0] + n[2] * n[2] + (lever[1] * lever[1]) / b.shape.inertia : 1 + dot(lever, lever) / b.shape.inertia;
+}
+/** Pushes a die at `r` in direction `n`: that changes how it moves and how it spins. */
+function shove(b: Body, r: Vec3, n: Vec3, push: number) {
+  if (b.rests) return;
+  const lever = cross(r, n);
+  b.vel = b.lying ? [b.vel[0] + n[0] * push, 0, b.vel[2] + n[2] * push] : addScaled(b.vel, n, push);
+  b.spin = b.lying ? [0, b.spin[1] + (lever[1] * push) / b.shape.inertia, 0] : addScaled(b.spin, lever, push / b.shape.inertia);
+}
+/** How fast the point at `r` of a die moves. */
+const speedAt = (b: Body, r: Vec3): Vec3 => (b.rests ? [0, 0, 0] : addScaled(b.vel, cross(b.spin, r), 1));
+
+/** Slows the sliding of a die's corner over the table, by at most `most`. */
+function rubTable(b: Body, r: Vec3, most: number) {
+  const s = speedAt(b, r);
+  const slide = Math.hypot(s[0], s[2]);
+  if (slide < 1e-6) return;
+  const back: Vec3 = [-s[0] / slide, 0, -s[2] / slide];
+  shove(b, r, back, Math.min(slide / ease(b, r, back), most));
+}
+
+/**
+ * Works out one throw of one or more dice: they fly, bounce, tumble, hit each other and come to rest.
+ * Each step moves every die a little, then every corner that is in the table pushes back: up, so it
+ * bounces, and against its sliding, so it starts to roll. Two dice that touch push each other
+ * away in the same manner. With `walls` they also bounce off the edges of the table. Null when not
+ * all of them have stopped in time.
+ */
+function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
+  const bodies = players.map(({ shape, start, lying = false }): Body => ({
+    shape, lying, rests: lying, pos: start.position, vel: start.velocity, rot: start.rotation, spin: start.spin,
+    corners: shape.corners.map((c) => rotate(start.rotation, c)),
+    still: 0, coming: true, leaning: 0, path: [], end: 0, impacts: [], touches: 0, moved: !lying,
+  }));
+  for (let i = 0; bodies.some((b) => !b.rests); i++) {
+    const now = i * STEP;
+    if (now > (bodies.length > 1 ? MAX_SECONDS_GROUP : MAX_SECONDS)) return null;
+    if (i % KEEP === 0) for (const b of bodies) b.path.push({ position: b.pos, velocity: b.vel, rotation: b.rot, spin: b.spin });
+    for (const b of bodies) if (!b.rests && !b.lying) b.vel = [b.vel[0], b.vel[1] - GRAVITY * STEP, b.vel[2]];
+
+    // The dice touching each other, and how fast each two should part (their bounce).
+    const pairs: { a: Body; b: Body; n: Vec3; ra: Vec3; rb: Vec3; depth: number; part: number; push: number }[] = [];
+    for (let k = 0; k < bodies.length; k++) for (let l = k + 1; l < bodies.length; l++) {
+      const [a, b] = [bodies[k]!, bodies[l]!];
+      if (a.rests && b.rests) continue;
+      const found = touch(a, b);
+      if (!found) continue;
+      const { normal: n, depth, place } = found;
+      const [ra, rb] = [addScaled(place, a.pos, -1), addScaled(place, b.pos, -1)];
+      const closing = dot(speedAt(a, ra), n) - dot(speedAt(b, rb), n);
+      // Something that rests only gets going from a real hit.
+      if (closing > 0.15) for (const d of [a, b]) if (d.rests) { d.rests = false; d.still = 0; d.moved = true; }
+      for (const d of [a, b]) d.touches ||= now || STEP;
+      pairs.push({ a, b, n, ra, rb, depth, part: closing > 1 ? closing * DICE_BOUNCE : 0, push: 0 });
+    }
+
+    // The corners touching the table, and how fast each should leave it.
+    const touching = bodies.flatMap((b) => (b.rests || b.lying ? [] : b.corners.filter((r) => b.pos[1] + r[1] < 0.004).map((r) => {
+      const down = speedAt(b, r)[1];
+      return { b, r, leave: down < -1.2 ? -down * BOUNCE : 0, push: 0 };
+    })));
+    const hits = new Map<Body, number>();
+    for (const c of touching) c.b.touches ||= now;
+    for (let round = 0; round < 6; round++) {
+      for (const c of touching) {
+        // Up: enough push that the corner stops going down (or bounces), never pulling it down.
+        const push = Math.max(0, c.push + (c.leave - speedAt(c.b, c.r)[1]) / ease(c.b, c.r, UP));
+        shove(c.b, c.r, UP, push - c.push);
+        hits.set(c.b, (hits.get(c.b) || 0) + push - c.push);
+        c.push = push;
+        // Sideways: friction slows the corner's sliding, by at most GRIP times the push up.
+        rubTable(c.b, c.r, (GRIP * c.push) / 2);
+      }
+      for (const p of pairs) {
+        const { a, b, n, ra, rb } = p;
+        /** How fast b moves away from a at the place they touch. */
+        const leaving = () => addScaled(speedAt(b, rb), speedAt(a, ra), -1);
+        const both = ease(a, ra, n) + ease(b, rb, n);
+        if (both < 0.01) continue; // (right on top of a lying die, which can't go down)
+        const push = Math.max(0, p.push + (p.part - dot(leaving(), n)) / both);
+        shove(a, ra, n, p.push - push);
+        shove(b, rb, n, push - p.push);
+        p.push = push;
+        // And a little friction, across the direction they push in.
+        const s = leaving();
+        const across = addScaled(s, n, -dot(s, n));
+        const slide = Math.hypot(...across);
+        if (slide < 1e-6) continue;
+        const back = unit(across);
+        const rub = Math.min(slide / (ease(a, ra, back) + ease(b, rb, back)), (DICE_GRIP * push) / 2);
+        shove(a, ra, back, rub);
+        shove(b, rb, back, -rub);
+      }
+    }
+    for (const [b, hit] of hits) if (hit > 1.1) b.impacts.push({ t: now, force: Math.min(1, hit / 16), x: b.pos[0], dice: false });
+    for (const { a, push, part, b } of pairs) if (part && push > 0.4) (a.moved ? a : b).impacts.push({ t: now, force: Math.min(1, push / 9), x: a.pos[0], dice: true });
+
+    // Dice don't stop leaning or lying on each other: they get slippery then, and slide apart, harder the longer it takes.
+    for (const { a, b, ra, rb } of pairs) {
+      const [dx, dz] = [b.pos[0] - a.pos[0], b.pos[2] - a.pos[2]];
+      const long = Math.hypot(dx, dz);
+      const away: Vec3 = long > 0.01 ? [dx / long, 0, dz / long] : [1, 0, 0];
+      for (const [d, r, sign] of [[a, ra, -1], [b, rb, 1]] as const) {
+        if (d.rests || d.lying || Math.hypot(...d.vel) > 2 || liesFlat(d)) continue;
+        d.leaning++;
+        shove(d, [r[0] * 0.3, r[1] * 0.3, r[2] * 0.3], away, sign * Math.min(0.6, 0.03 + d.leaning * 0.004));
+      }
+    }
+
+    for (const b of bodies) {
+      if (b.rests) continue;
+      // At an edge of the table it bounces back like off a wall, and after a real hit its spin turns along. (A die let
+      // go beyond the edge glides back in. One that is thrown from behind the viewer first has to come in.)
+      let outside = false;
+      for (const w of walls) {
+        const over = b.pos[0] * w.nx + b.pos[2] * w.nz - (w.far - SOFT);
+        const out = b.vel[0] * w.nx + b.vel[2] * w.nz;
+        // (One that just tips over there gets the room for that, or it would be stuck halfway. It glides back once it's flat.)
+        const slow = out < 0.8 && over < 1.2;
+        if (over <= 0 || (slow && (over < SOFT || !liesFlat(b)))) continue;
+        outside = true;
+        if (b.coming && out < -4) continue;
+        if (out > 0) {
+          b.vel = [b.vel[0] - 1.55 * out * w.nx, b.vel[1], b.vel[2] - 1.55 * out * w.nz];
+          if (!b.lying && out > 0.8) b.spin = [b.vel[2] * 0.7, b.spin[1] * 0.6, -b.vel[0] * 0.7];
+          if (out > 1.5) b.impacts.push({ t: now, force: Math.min(1, out / 20), x: b.pos[0], dice: false });
+        }
+        const back = Math.min(over - (slow ? SOFT : 0), (slow ? 4 : 14) * STEP);
+        b.pos = [b.pos[0] - back * w.nx, b.pos[1], b.pos[2] - back * w.nz];
+      }
+      if (!outside) b.coming = false;
+      else b.still = -1; // (it can't stop there)
+
+      // A lying die that was hit slides and turns until the table has slowed it down.
+      if (b.lying) {
+        const fast = Math.hypot(b.vel[0], b.vel[2]);
+        const k = Math.max(0, 1 - (GRIP * GRAVITY * STEP) / (fast || 1));
+        b.vel = [b.vel[0] * k, 0, b.vel[2] * k];
+        b.spin = [0, b.spin[1] * Math.max(0, 1 - (GRIP * GRAVITY * 1.5 * STEP) / (Math.abs(b.spin[1]) || 1)), 0];
+      }
+      // Move and turn by this step's speed, then lift the die out of the table if it sank in.
+      b.pos = addScaled(b.pos, b.vel, STEP);
+      const [sx, sy, sz] = b.spin;
+      const d = mulQuat([sx, sy, sz, 0], b.rot);
+      b.rot = unitQuat([b.rot[0] + d[0] * STEP / 2, b.rot[1] + d[1] * STEP / 2, b.rot[2] + d[2] * STEP / 2, b.rot[3] + d[3] * STEP / 2]);
+      b.corners = b.shape.corners.map((c) => rotate(b.rot, c));
+      // (Several dice keep bumping each other along, so after a while they roll on a bit less easily.)
+      const slow = bodies.length > 1 && now > TIRED ? 0.993 : 0.9992;
+      b.spin = [sx * slow, sy * 0.997, sz * slow];
+    }
+    // Dice that sank into each other move apart a bit (one that rests stays where it is).
+    for (const { a, b, n, depth } of pairs) {
+      const share = (depth - 0.01) * (a.rests || b.rests ? 0.4 : 0.2);
+      if (share <= 0) continue;
+      for (const [d, sign] of [[a, -1], [b, 1]] as const) {
+        if (!d.rests) d.pos = [d.pos[0] + n[0] * share * sign, d.pos[1] + (d.lying ? 0 : n[1] * share * sign), d.pos[2] + n[2] * share * sign];
+      }
+    }
+    for (const b of bodies) {
+      if (b.rests) continue;
+      const lowest = Math.min(...b.corners.map((c) => b.pos[1] + c[1]));
+      if (lowest < 0) b.pos = [b.pos[0], b.pos[1] - lowest, b.pos[2]];
+      const quiet = Math.hypot(...b.vel) < 0.25 && Math.hypot(...b.spin) < 0.3 && liesFlat(b) && b.still >= 0;
+      b.still = quiet ? b.still + 1 : 0;
+      if (b.still < QUIET) continue;
+      b.rests = true;
+      b.leaning = 0;
+      b.vel = b.spin = [0, 0, 0];
+      b.end = b.path.length;
+    }
+  }
+  return bodies;
+}
+/** Straight up. */
+const UP: Vec3 = [0, 1, 0];
+/** Whether a die lies on the table with one side on top (as good as) level. */
+const liesFlat = (b: Body) => b.pos[1] < b.shape.rest + 0.08 && rotate(b.rot, topSide(b.shape, b.rot).normal)[1] > 0.999;
+
+/**
+ * Makes the finished roll of a die out of its recording, moved so that what was at `middle` is at 0, 0.
+ * `swap` puts its numbers on other sides (see swapSides): from the start, or with `tumble` bit by bit until that moment.
+ */
+function finish(b: Body, middle: Vec3 = [0, 0, 0], swap: Quat = [0, 0, 0, 1], tumble = 0): Roll {
   // Lie perfectly flat at the end: the last tiny tilt is turned away over the last moments.
-  const top = topSide(shape, rot);
-  const n = rotate(rot, top.normal);
-  const flat = mulQuat(unitQuat([-n[2], 0, n[0], 1 + n[1]]), rot);
-  path.push({ p: [pos[0], shape.rest, pos[2]], q: flat });
-  const last = path.length - 1;
+  const flat = flatEnd(b);
+  const last = b.end;
+  const path = b.path.slice(0, last);
+  path.push({ position: b.moved ? [b.pos[0], b.shape.rest, b.pos[2]] : b.pos, rotation: flat, velocity: [0, 0, 0], spin: [0, 0, 0] });
   const EASE = 14;
-  for (let k = Math.max(0, last - EASE); k < last; k++) path[k]!.q = blend(path[k]!.q, flat, 1 - (last - k) / EASE);
-
-  // Without walls the whole path is moved so that it ends in the middle: that's how the die always stops in view.
-  const end: Vec3 = walls ? [0, 0, 0] : path[last]!.p;
-  const rate = 1 / (STEP * KEEP);
+  for (let k = Math.max(0, last - EASE); k < last; k++) path[k] = { ...path[k]!, rotation: blend(path[k]!.rotation, flat, 1 - (last - k) / EASE) };
+  /** The rotation at t seconds, with the numbers swapped around. (A tumble starts and ends softly.) */
+  const swapped = (q: Quat, t: number) => {
+    const m = tumble ? Math.max(0, Math.min(1, t / tumble)) : 1;
+    return mulQuat(q, m < 1 ? blend([0, 0, 0, 1], swap, m * m * (3 - 2 * m)) : swap);
+  };
+  /** Where a place of the recording is after moving. */
+  const moved = (p: Vec3): Vec3 => [p[0] - middle[0], p[1], p[2] - middle[2]];
   return {
-    number: top.number,
-    seconds: last / rate,
-    touches,
-    impacts: impacts.map((h) => ({ ...h, x: h.x - end[0] })),
+    number: topSide(b.shape, mulQuat(flat, swap)).number,
+    seconds: last / RATE,
+    touches: b.touches,
+    moved: b.moved,
+    impacts: b.impacts.map((h) => ({ ...h, x: h.x - middle[0] })),
     /** Reads the recording, blending between the two nearest moments. */
     at(t) {
-      const f = Math.max(0, Math.min(last, t * rate));
-      const [a, b] = [path[Math.floor(f)]!, path[Math.ceil(f)]!];
+      const f = Math.max(0, Math.min(last, t * RATE));
+      const [a, z] = [path[Math.floor(f)]!, path[Math.ceil(f)]!];
       const m = f - Math.floor(f);
-      const p = addScaled(a.p, addScaled(b.p, a.p, -1), m);
-      return { position: [p[0] - end[0], p[1], p[2] - end[2]], rotation: blend(a.q, b.q, m) };
+      return { position: moved(addScaled(a.position, addScaled(z.position, a.position, -1), m)), rotation: swapped(blend(a.rotation, z.rotation, m), t) };
+    },
+    /** The nearest moment of the recording. */
+    motion(t) {
+      const m = path[Math.max(0, Math.min(last, Math.round(t * RATE)))]!;
+      return { ...m, position: moved(m.position), rotation: swapped(m.rotation, t) };
     },
   };
+}
+
+/** How a die that has stopped is turned once its last tiny tilt is gone. */
+function flatEnd(b: Body): Quat {
+  const n = rotate(b.rot, topSide(b.shape, b.rot).normal);
+  return mulQuat(unitQuat([-n[2], 0, n[0], 1 + n[1]]), b.rot);
 }
 
 /** A rotation part of the way from a (m = 0) to b (m = 1). */
@@ -434,11 +673,14 @@ function swapSides(shape: Shape, a: Side, b: Side, end: Quat): Quat {
   return best;
 }
 
+/** How crooked a die lies when it's turned by q: -1 when the top of the number on `side` points away from the viewer, as it should, and 1 when it's upside down. */
+const crookedness = (q: Quat, side: Side) => rotate(q, side.up)[2];
+
 /** How many throws are tried for a number that isn't crooked (a D10 can't be helped by swapping, so it takes the best of these). */
 const TRIES = 16;
 
 /**
- * Rolls a die. `speed` is how fast it comes in (faster = from further away).
+ * Rolls one die. `speed` is how fast it comes in (faster = from further away).
  *
  * Whatever lands on top is the result. Only with `wanted` is that decided beforehand (for the dice that
  * lie ready when the page opens): the numbers are then swapped around on the die so that the wanted
@@ -454,81 +696,104 @@ export function rollDie(type: DieType, speed = 15, random: () => number = Math.r
   let crooked = 2;
   for (let i = 0; i < TRIES * 3; i++) {
     if (best && i >= TRIES) break;
-    const thrown = throwOnce(shape, launchFromBehind(random, speed));
-    if (!thrown) continue;
-    const end = thrown.at(thrown.seconds).rotation;
+    const body = throwAll([{ shape, start: launchFromBehind(random, speed) }])?.[0];
+    if (!body) continue;
+    const end = flatEnd(body);
     const top = topSide(shape, end);
-    const side = shape.sides.find((f) => f.number === (wanted ?? top.number)) || top;
+    const side = shape.sides.find((f) => f.number === wanted) || top;
     const swap = swapSides(shape, side, top, end);
-    const z = rotate(mulQuat(end, swap), side.up)[2];
+    const z = crookedness(mulQuat(end, swap), side);
     if (z > crooked) continue;
     crooked = z;
-    best = {
-      ...thrown,
-      number: side.number,
-      /** The throw as it was, with the numbers swapped around. */
-      at(t) { const p = thrown.at(t); return { position: p.position, rotation: mulQuat(p.rotation, swap) }; },
-    };
+    best = finish(body, body.pos, swap); // (moved so that it ends in the middle: that's how the die always stops in view)
     if (z < -0.8) break;
   }
   if (!best) throw new Error('The die never stopped rolling');
   return best;
 }
 
+/** How far each die usually gets when it comes in at a speed of 16 (measured with rollDie): round ones roll on for longest. Several dice start about that far away, so they stop around the middle. */
+const TRAVEL: Record<DieType, number> = { d4: 9, d6: 13.7, d8: 12.2, d10: 17.6, d100: 17.6, d12: 21, d20: 18.3 };
+/** How many throws of several dice are tried until all of them have stopped in time. */
+const GROUP_TRIES = 30;
+
+/**
+ * Rolls several dice in one throw, so they hit each other on the way. They leave the hand close
+ * together and one after the other, and stay between the edges of the table.
+ *
+ * It's as fair as a single die: each one starts turned at random, and a hit doesn't know what is
+ * written on a side. The numbers that come up are turned the right way round for the viewer as in rollDie.
+ */
+export function rollDice(types: DieType[], speed: number, walls: Wall[], random: () => number = Math.random): Roll[] {
+  // (Twice as fast gets a die three times as far.)
+  const far = ((speed / 16) ** 1.6 * types.reduce((n, type) => n + TRAVEL[type], 0)) / types.length;
+  for (let i = 0; i < GROUP_TRIES; i++) {
+    const heading = (random() - 0.5) * 0.7;
+    // Places in the hand: two next to each other, and the next two behind them. Who goes where is drawn.
+    const places = types.map((_, k) => ({ k, draw: random() })).sort((a, b) => a.draw - b.draw).map((p) => p.k);
+    const players = types.map((type, k): Player => {
+      const place = places[k]!;
+      // (They aim a little at each other, or they'd fly side by side.)
+      const side = places.length === 1 ? 0 : place % 2 ? 1 : -1;
+      const start = launchFromBehind(random, speed, heading - side * 0.06 + (random() - 0.5) * 0.2);
+      const back = far + (Math.floor(place / 2) - Math.floor((types.length - 1) / 2) / 2) * 2.3;
+      return { shape: shapeOf(type), start: { ...start, position: [side * 1.15 - Math.sin(heading) * back, start.position[1], Math.cos(heading) * back] } };
+    });
+    const bodies = throwAll(players, walls);
+    if (bodies) return bodies.map((b) => { const top = topSide(b.shape, b.rot); return finish(b, undefined, swapSides(b.shape, top, top, flatEnd(b))); });
+  }
+  throw new Error('The dice never stopped rolling');
+}
+
 /** The fastest a hand can throw. */
 const MAX_HAND = 30;
 
+/** A die that is on the table already when another one is thrown by hand: how it moves at that moment, whether it lies still, and whether it hasn't touched anything yet. */
+export interface Other { type: DieType; motion: Motion; lying: boolean; flying: boolean }
+
 /**
  * Rolls a die that was in somebody's hand: from where they let go, the way they swung it (hardly
- * moving = it just drops), between the edges of the table.
+ * moving = it just drops), between the edges of the table. The other dice on the table are in its
+ * way: one that lies there is pushed aside but keeps its number, and one that still rolls goes
+ * on rolling. Gives the roll of the thrown die, followed by those of the others.
  *
  * Every number is as likely as any other, however the die was held or put down: the number is drawn
- * first. The hand's throw is worked out, and then, before the die first touches the table, it tumbles
+ * first. The hand's throw is worked out, and then, before the die first touches anything, it tumbles
  * a little extra so that the drawn number is where the top will be. (That extra tumble ends with every
  * side exactly where another side was, so the rest of the throw stays right.) The same goes for the
- * number not being too crooked, as in rollDie, and for `free`: it says whether a die may lie at a
- * place, so that several dice thrown together don't end up on each other.
+ * number not being too crooked, as in rollDie. A die that is still in the air from an earlier throw
+ * gets its number drawn again, because this throw may change its way.
  */
-export function rollFromHand(type: DieType, hand: { position: Vec3; velocity: Vec3; rotation: Quat }, walls: Wall[], random: () => number = Math.random, free: (place: Vec3) => boolean = () => true): Roll {
+export function rollFromHand(type: DieType, hand: { position: Vec3; velocity: Vec3; rotation: Quat }, walls: Wall[], random: () => number = Math.random, others: Other[] = []): Roll[] {
   const shape = shapeOf(type);
   const fast = Math.hypot(hand.velocity[0], hand.velocity[2]);
   const k = fast > MAX_HAND ? MAX_HAND / fast : 1;
   const [vx, vz] = [hand.velocity[0] * k, hand.velocity[2] * k];
-  const side = shape.sides[Math.min(shape.sides.length - 1, Math.floor(random() * shape.sides.length))]!;
+  /** Draws one of a die's sides. */
+  const draw = (s: Shape) => s.sides[Math.min(s.sides.length - 1, Math.floor(random() * s.sides.length))]!;
+  const drawn = [draw(shape), ...others.map((o) => (o.flying ? draw(shapeOf(o.type)) : null))];
   // (A drop spins little, so the die stays close to where it was let go.)
   const wild = Math.min(24, 7 + fast * 1.4);
   /** The random part of the spin: any way round. */
   const twist = () => (random() - 0.5) * wild;
-  let best: Roll | null = null;
-  let badness = 9;
+  // (Working out several rolling dice takes longer, so then the first throw is taken.)
+  const tries = others.some((o) => !o.lying) ? 1 : TRIES;
+  let best: Roll[] | null = null;
+  let crooked = 2;
   for (let i = 0; i < TRIES * 3; i++) {
-    if (best && i >= TRIES && badness < 2) break;
-    const thrown = throwOnce(shape, {
-      position: hand.position,
-      velocity: [vx, 3 + random() * 1.5, vz],
-      spin: [vz * 0.7 + twist(), twist(), -vx * 0.7 + twist()],
-      rotation: hand.rotation,
-    }, walls);
-    if (!thrown) continue;
-    const { position: place, rotation: end } = thrown.at(thrown.seconds);
-    const swap = swapSides(shape, side, topSide(shape, end), end);
-    // Lying on another die is worse than any crooked number.
-    const bad = rotate(mulQuat(end, swap), side.up)[2] + (free(place) ? 0 : 4);
-    if (bad > badness) continue;
-    badness = bad;
-    const air = thrown.touches || 0.1;
-    best = {
-      ...thrown,
-      number: side.number,
-      /** The throw with the extra tumble, which starts and ends softly. */
-      at(t) {
-        const p = thrown.at(t);
-        const m = Math.max(0, Math.min(1, t / air));
-        return { position: p.position, rotation: mulQuat(p.rotation, blend([0, 0, 0, 1], swap, m * m * (3 - 2 * m))) };
-      },
-    };
-    if (bad < -0.8) break;
+    if (best && i >= tries) break;
+    const bodies = throwAll([{
+      shape,
+      start: { position: hand.position, velocity: [vx, 3 + random() * 1.5, vz], spin: [vz * 0.7 + twist(), twist(), -vx * 0.7 + twist()], rotation: hand.rotation },
+    }, ...others.map((o): Player => ({ shape: shapeOf(o.type), start: o.motion, lying: o.lying }))], walls);
+    if (!bodies) continue;
+    const swaps = bodies.map((b, n) => { const end = flatEnd(b); return drawn[n] ? swapSides(b.shape, drawn[n], topSide(b.shape, end), end) : undefined; });
+    const z = crookedness(mulQuat(flatEnd(bodies[0]!), swaps[0]!), drawn[0]!);
+    if (z > crooked) continue;
+    crooked = z;
+    best = bodies.map((b, n) => finish(b, undefined, swaps[n], drawn[n] ? Math.max(0.1, b.touches) : 0));
+    if (z < -0.8) break;
   }
-  // (Never seen to happen: a normal throw then, so there is always a result.)
-  return best || rollDie(type, 15, random);
+  if (!best) throw new Error('The dice never stopped rolling');
+  return best;
 }

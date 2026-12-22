@@ -108,7 +108,7 @@ export interface DieView {
   onScreen(position: Vec3, spot: Spot): { x: number; y: number; size: number };
   /** Where a die is held up to the camera so that it's seen this big (pixels) at a point of the screen (-1 to 1; or leave it in the middle and move it with a spot, then it's seen straight from the front). */
   heldUp(size: number, x?: number, y?: number): Vec3;
-  /** The edges of the picture as walls on the table, so a die thrown by hand stays in view. */
+  /** The edges of the picture as walls on the table, so dice stay in view. */
   walls(): Wall[];
 }
 
