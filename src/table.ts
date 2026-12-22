@@ -4,7 +4,7 @@
 // for each one its own; all of it is remembered in this browser.
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts,
-// lighter graphics for slower devices in smooth.ts.)
+// dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, unitQuat, type DieType, type Quat, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, readBonus, readLooks, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
@@ -13,6 +13,8 @@ import { growth } from './pixels.js';
 import { makeShake } from './shake.js';
 import { makeSmooth } from './smooth.js';
 import { makeDiceSound } from './sound.js';
+import { makeTilt } from './tilt.js';
+import { makeTumble, type Tumble, type TumblingDie } from './tumble.js';
 
 /** A D20 seen from the front, for when a die's picture can't load. */
 const OUTLINE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.2l8.5 4.9v9.8L12 21.8l-8.5-4.9V7.1z"/><path d="M12 7l5 8.4H7z"/><path d="M12 2.2V7M3.5 7.1L12 7l8.5.1M3.5 7.1L7 15.4l-3.5 1.5M20.5 7.1L17 15.4l3.5 1.5M7 15.4l5 6.4 5-6.4"/></svg>';
@@ -25,6 +27,10 @@ const SWING = 90;
 const ZOOM = 750;
 const BACK = 400; // going back to the table is quicker: a thrown die may hit them there
 const CLOSE = 0.74;
+/** After a press on Roll the dice don't follow the phone for so long (milliseconds): they are still flying in, or the phone was shaken to roll. */
+const FLYING = 1200;
+/** Dice that followed the phone have to lie still for so long before their numbers count (milliseconds), so somebody can tilt it back and forth without the card coming in between. */
+const CALM = 600;
 /** A D6 straight from the front is just a square: it leans back and aside a little, so it stays a die. */
 const LEAN: Quat = unitQuat([0.13, 0.11 * PICTURE_UP[1], 0.11 * PICTURE_UP[2], 1]);
 
@@ -51,6 +57,9 @@ interface Throw { dice: Die[]; named?: Die[]; landed: boolean; card: HTMLElement
 interface Zoom { from: number; to: 0 | 1; start: number }
 /** The die in somebody's hand: where it is and how it turns, where the pointer is (-1 to 1), and where that was lately. */
 interface Hand { type: DieType; design: DieDesign; place: number; position: Vec3; rotation: Quat; spin: Vec3; x: number; y: number; trail: { t: number; x: number; y: number }[]; last: number }
+
+/** Dice that follow the tilted phone: the table they tumble on, which die is which there, when the last picture of it was made, and since when all lie still (0: they don't). */
+interface Live { tumble: Tumble; dice: Map<Die, TumblingDie>; last: number; still: number }
 
 /** Where the look picked last, each die's own look and the chosen dice are kept in this browser. */
 const DESIGN_KEY = 'polydice-goblin.look';
@@ -83,6 +92,7 @@ const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
   const shake = makeShake(() => roll());
+  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); });
   const past = makeHistory(el, () => refit());
   const smooth = makeSmooth(MOST_DICE);
   const cards = document.createElement('div');
@@ -94,6 +104,7 @@ export function makeTable(el: HTMLElement): Table {
   let ready: DieView | null = null;
   let thrown: Throw | null = null;
   let hand: Hand | null = null;
+  let live: Live | null = null; // only while dice follow the phone
   let hint: HTMLElement | null = null; // "Tap to roll", until the first roll
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let picked = -1; // which of the chosen dice the next look is for (-1: all of them)
@@ -255,11 +266,12 @@ export function makeTable(el: HTMLElement): Table {
   /** Draws all dice as they are at this moment; true while something still moves. */
   function drawNow(): boolean {
     const now = performance.now();
-    let moving = false;
+    if (live) follow(live, now);
+    let moving = Boolean(live);
     const shots: DieShot[] = [];
     const t = thrown;
     if (t) {
-      if (!t.landed && !hand && t.dice.every((d) => over(d, now) >= 0)) land(t);
+      if (!t.landed && !hand && (!live || (live.still && now - live.still > CALM)) && t.dice.every((d) => over(d, now) >= 0)) land(t);
       // Dice can be grabbed as soon as they lie still, also while others still roll.
       if (!hand) for (const d of t.dice) if (!d.grip && over(d, now) >= 0) addGrip(t, d);
       const m = closeness(t, now);
@@ -325,6 +337,8 @@ export function makeTable(el: HTMLElement): Table {
   function land(t: Throw) {
     t.landed = true;
     busy = false;
+    live = null;
+    tilt.settle(); // (from here on it has to be tilted again)
     const order = DICE_TYPES.map((x) => x.type);
     const dice = [...t.dice].sort((a, b) => order.indexOf(b.type) - order.indexOf(a.type));
     const result = score(dice.map((d) => ({ type: d.type, number: d.roll.number })), { bonus: myBonus(), advantage: myAdvantage() });
@@ -377,6 +391,7 @@ export function makeTable(el: HTMLElement): Table {
         <div role="group" aria-label="Bonus"><button type="button" data-bonus="-1" title="Bonus 1 lower" aria-label="Bonus 1 lower">\u2212</button><span aria-live="polite">Bonus <b></b></span><button type="button" data-bonus="1" title="Bonus 1 higher" aria-label="Bonus 1 higher">+</button></div>
         <button type="button" class="dice-switch" data-advantage>Advantage</button>
         ${shake.possible ? '<button type="button" class="dice-switch" data-shake title="Shake your device to roll">Shake</button>' : ''}
+        ${tilt.possible ? '<button type="button" class="dice-switch" data-gravity title="Tilt your device to move the dice">Gravity</button>' : ''}
       </div>
       <button type="button" class="dice-go" data-roll></button>
       <div class="dice-which" role="group" aria-label="Which dice get the look"><button type="button" data-die="-1" title="Give all dice the same look">All</button>${Array.from({ length: MOST_DICE }, (_, i) => `<button type="button" data-die="${i}"><img alt="" draggable="false" width="28" height="28"></button>`).join('')}</div>
@@ -425,6 +440,7 @@ export function makeTable(el: HTMLElement): Table {
       higher.disabled = !canHaveAdvantage(set);
       higher.title = higher.disabled ? 'Needs exactly one D20, and room for a second' : 'Rolls two D20s, and the higher one counts';
       box.querySelector('[data-shake]')?.setAttribute('aria-pressed', String(shake.on()));
+      box.querySelector('[data-gravity]')?.setAttribute('aria-pressed', String(tilt.on()));
       for (const b of box.querySelectorAll<HTMLElement>('[data-id]')) b.setAttribute('aria-pressed', String(b.dataset.id === look()));
       for (const b of box.querySelectorAll<HTMLButtonElement>('[data-add]')) {
         const type = b.dataset.add as DieType;
@@ -445,15 +461,19 @@ export function makeTable(el: HTMLElement): Table {
     }, true);
     box.onpointermove = (e) => say((e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id);
     box.onpointerleave = () => say();
+    box.onpointerdown = () => tilt.settle(); // (a phone moves a bit when it's tapped)
     box.onclick = (e) => {
       const button = (e.target as HTMLElement).closest<HTMLElement>('button');
       if (!button) return;
       const { id, add, less, bonus, die } = button.dataset;
       if ('roll' in button.dataset) { roll(); return; }
       const [set, looks, high] = [myDice(), myLooks(), card.offsetHeight];
-      if ('shake' in button.dataset) {
+      const sensor = 'shake' in button.dataset ? shake : 'gravity' in button.dataset ? tilt : null;
+      if (sensor) {
+        const [label, want] = [sensor === shake ? 'Shake' : 'Gravity', !sensor.on()];
+        if (want) void sound.unlock(); // (tilting is no tap, so the sound has to be allowed now)
         // (Asked right in this tap, as an iPhone wants it. The answer may take a while.)
-        void shake.turn(!shake.on()).then((on) => { button.textContent = !on && button.getAttribute('aria-pressed') === 'true' ? 'Shake not allowed' : 'Shake'; show(); });
+        void sensor.turn(want).then((on) => { button.textContent = want && !on ? `${label} not allowed` : label; show(); });
       } else if ('advantage' in button.dataset) {
         localStorage.setItem(ADVANTAGE_KEY, myAdvantage() ? 'off' : 'on');
       } else if (bonus) {
@@ -499,12 +519,14 @@ export function makeTable(el: HTMLElement): Table {
     thrown?.card?.remove();
     for (const d of thrown?.dice || []) d.grip?.remove();
     thrown = null;
+    live = null;
   }
 
-  /** Throws the chosen dice in their looks, unless dice are still rolling. */
+  /** Throws the chosen dice in their looks, unless dice are still rolling. (Ones that only follow the tilted phone don't have to stop first.) */
   function roll() {
-    if (busy) return;
+    if (busy && (!live || hand)) return;
     busy = true;
+    live = null;
     throwDice().catch((err) => { busy = false; console.warn(err); });
   }
 
@@ -531,6 +553,68 @@ export function makeTable(el: HTMLElement): Table {
     thrown = { dice, landed: false, card: null };
     if (loud && !calm) playSounds(rolls, from);
     animate();
+  }
+
+  // ---- Tilting the phone
+
+  /**
+   * The phone was tilted: the dice get loose, and from now on follow() moves them, picture by picture. Lying dice go
+   * back to the table first, their card goes away, and once all of them lie still again that counts as a new roll.
+   */
+  function loosen() {
+    const t = thrown;
+    const now = performance.now();
+    if (!t?.dice.length || !ready || hand || live || (busy && t.landed)) return; // (busy but landed: a roll is about to start)
+    const ages = t.dice.map((d) => over(d, now));
+    if (t.dice.some((d, i) => ages[i]! < 0 && (now - d.start < FLYING || ages[i]! + d.roll.seconds < d.roll.touches))) return;
+    ready.resize();
+    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0 })), ready.walls(), tilt.lean());
+    if (tumble.still()) return; // (all of them lie at that edge already)
+    busy = true;
+    hush();
+    dropHint();
+    if (t.zoom?.to) zoomTo(t, 0);
+    t.card?.remove();
+    t.card = null;
+    t.landed = false;
+    live = { tumble, dice: new Map(), last: now, still: 0 };
+    t.dice.forEach((d, i) => {
+      const die = tumble.dice[i]!;
+      const rests = die.rests();
+      d.grip?.remove();
+      Object.assign(d, { grip: null, roll: liveRoll(die, rests), from: 0, start: now, lit: rests });
+      live!.dice.set(d, die);
+    });
+    animate();
+  }
+
+  /** A roll that is still being made: it tells where the die is right now, whatever moment is asked for, and has no end until the die lies still. */
+  const liveRoll = (die: TumblingDie, rests: boolean): Roll => ({
+    /** What is on top now. */
+    get number() { return die.number(); },
+    seconds: rests ? 0 : Infinity,
+    at: () => die.motion(),
+    motion: () => die.motion(),
+    impacts: [],
+    touches: 0,
+    moved: true,
+  });
+
+  /** Moves the loose dice on to this moment, with their sounds. One that stops can be grabbed, until it gets going again. */
+  function follow(l: Live, now: number) {
+    const hits = l.tumble.go((now - l.last) / 1000, tilt.lean());
+    l.last = now;
+    l.still = l.tumble.still() ? l.still || now : 0;
+    if (hits.length) sound.play(hits, 0, 1 / Math.sqrt(l.dice.size));
+    for (const [d, die] of l.dice) {
+      const rested = d.roll.seconds < Infinity;
+      if (die.rests() === rested) continue;
+      d.roll.seconds = rested ? Infinity : (now - d.start) / 1000;
+      if (!rested) continue;
+      d.lit = false;
+      d.grip?.remove();
+      d.grip = null;
+    }
   }
 
   /** Plans the sounds of these rolls, which are `from` seconds under way, instead of any that were still planned. */
@@ -636,6 +720,7 @@ export function makeTable(el: HTMLElement): Table {
     const { position, rotation, spot } = poseOf(d, d.roll.seconds, m);
     const seen = ready!.onScreen(position, spot);
     t.dice = t.dice.filter((x) => x !== d);
+    if (live?.dice.has(d)) { live.tumble.drop(live.dice.get(d)!); live.dice.delete(d); }
     for (const x of t.dice) { x.grip?.remove(); x.grip = null; }
     if (m) zoomTo(t, 0);
     t.card?.remove();
@@ -668,6 +753,7 @@ export function makeTable(el: HTMLElement): Table {
       const at = d.from + (start - d.start) / 1000;
       return { type: d.type, motion: d.roll.motion(at), lying: at >= d.roll.seconds, flying: at < d.roll.touches };
     });
+    live = null; // (from here on it's an ordinary throw)
     const [roll, ...rest] = rollFromHand(h.type, { position: h.position, velocity, rotation: h.rotation }, v.walls(), Math.random, others);
     const calm = lessMotion();
     t.dice.forEach((d, i) => {
@@ -683,6 +769,7 @@ export function makeTable(el: HTMLElement): Table {
   /** Finds the dice lying there their place again, and draws them. */
   function refit() {
     if (thrown) {
+      if (live && ready) live.tumble.fit(ready.walls());
       bringBack(thrown);
       if (thrown.zoom?.to) holdUp(thrown);
       for (const d of thrown.dice) fitGrip(thrown, d);

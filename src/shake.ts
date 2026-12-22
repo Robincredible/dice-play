@@ -1,7 +1,7 @@
-// Shake to roll: listens to a phone's motion sensor and says when the phone is shaken. It's off until
-// somebody turns it on. Safari and Chrome only give a page the sensor after asking the person, and
-// that question may only come up right in a tap. Telling a shake from other movements uses no browser code,
+// Shake to roll: listens to a phone's motion sensor and says when the phone is shaken. (The switch and the
+// permission it needs are in sensor.ts.) Telling a shake from other movements uses no browser code,
 // so the tests can run it too.
+import { makeSensorSwitch, type SensorSwitch } from './sensor.ts';
 
 /** How hard a swing must be (metres per second, per second: walking stays under about 6), how many swings back and forth make a shake, in how much time, and how long it then rests (milliseconds). */
 const HARD = 13;
@@ -33,19 +33,8 @@ export function makeShakeSpotter(): (x: number, y: number, z: number, now: numbe
   };
 }
 
-/** The switch for shaking. */
-export interface Shake {
-  /** Whether this device can do it at all (a phone or tablet, on a secure address). */
-  possible: boolean;
-  /** Whether it's turned on. */
-  on(): boolean;
-  /** Turns it on or off; call it right in the tap. Says whether it's on now: the person may not allow it. */
-  turn(on: boolean): Promise<boolean>;
-}
-
-/** Makes the switch, as it was left last time. `shaken` runs at every shake. */
-export function makeShake(shaken: () => void): Shake {
-  const possible = 'DeviceMotionEvent' in window && isSecureContext && matchMedia('(pointer: coarse)').matches;
+/** Makes the switch for shaking. `shaken` runs at every shake. */
+export function makeShake(shaken: () => void): SensorSwitch {
   const spot = makeShakeSpotter();
   let pull: [number, number, number] | null = null; // gravity, for a device that can't leave it out itself
 
@@ -63,48 +52,5 @@ export function makeShake(shaken: () => void): Shake {
     if (spot(x, y, z, performance.now())) shaken();
   }
 
-  /** Asks for the sensor where that is needed (Firefox doesn't have this question): the answer, or null when there is none, because it can't be asked right now or was closed. */
-  async function allowed(): Promise<boolean | null> {
-    const ask = (DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
-    if (!ask) return true;
-    try {
-      const answer = await ask.call(DeviceMotionEvent);
-      return answer === 'granted' ? true : answer === 'denied' ? false : null;
-    } catch { return null; }
-  }
-
-  let on = possible && localStorage.getItem(SHAKE_KEY) === 'on';
-  /** Starts listening once the sensor is allowed. After a "no" it's off. */
-  async function start() {
-    const yes = await allowed();
-    if (yes === false) turnOff();
-    // (Adding the same listener twice does nothing.)
-    else if (yes && on) { window.addEventListener('devicemotion', moved); document.removeEventListener('touchend', start); }
-    return yes === true;
-  }
-  /** Stops listening, and remembers that. */
-  function turnOff() {
-    on = false;
-    localStorage.removeItem(SHAKE_KEY);
-    window.removeEventListener('devicemotion', moved);
-    document.removeEventListener('touchend', start);
-  }
-
-  if (on) {
-    // It was on last time. A browser that has to ask again wants a tap for that: the first one does.
-    document.addEventListener('touchend', start);
-    void start();
-  }
-  return {
-    possible,
-    on: () => on,
-    /** Off is at once; on is only remembered when the sensor is allowed. */
-    async turn(want) {
-      if (!want) { turnOff(); return false; }
-      on = true;
-      if (await start()) localStorage.setItem(SHAKE_KEY, 'on');
-      else turnOff();
-      return on;
-    },
-  };
+  return makeSensorSwitch(SHAKE_KEY, 'devicemotion', moved);
 }

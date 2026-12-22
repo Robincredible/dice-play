@@ -9,7 +9,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
-- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll on a phone, and a list of your last 20 rolls.
+- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll and gravity on a phone (tilt it, and the dice roll to the lower side), and a list of your last 20 rolls.
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
@@ -25,6 +25,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
+| Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once, then tilt. The dice roll to the lower side, and when they lie still again that is a new roll. Held as it is, or laid flat, nothing moves |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
@@ -50,6 +51,7 @@ A roll goes through the files in this order:
 1. `src/main.ts` starts the page and hears the key press.
 2. `src/table.ts` is the middle of it all. It asks for a roll of the chosen dice, plays it back, shows the result card, and handles grabbing.
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
+   With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. To keep that fair, a die that gets going makes an extra turn, drawn at random, that puts its numbers on other sides.
 4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
 5. `src/sound.ts` makes a click for every hit. There are no sound files.
 
@@ -61,7 +63,10 @@ A roll goes through the files in this order:
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
 | `src/scenery.ts` | The choice of background |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
-| `src/shake.ts` | Tells when a phone is shaken, and asks for its motion sensor |
+| `src/tumble.ts` | Moves the dice when the phone is tilted |
+| `src/tilt.ts` | Tells which side of the phone is the lowest, and when it was really tilted |
+| `src/shake.ts` | Tells when a phone is shaken |
+| `src/sensor.ts` | The switch for those two, which asks for the phone's motion sensor |
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
