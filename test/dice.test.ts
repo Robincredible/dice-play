@@ -1,9 +1,11 @@
 // The dice themselves: that every die is right and fair, that dice thrown by hand behave, and that rolls add up.
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Quat, type Vec3 } from '../src/physics.ts';
 import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
+import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
 function seeded(seed: number): () => number {
@@ -166,6 +168,15 @@ test('a shake is a few hard swings back and forth, not a bump or a walk', () => 
   assert.equal(shakes(3, (t) => (t < 0.1 ? 40 : 0)), 0, 'one bump');
   assert.equal(shakes(3, (t) => (t < 0.1 ? 30 : t < 0.2 ? -30 : 0)), 0, 'picked up and stopped');
   assert.equal(shakes(5, swing(22, 0.5)), 0, 'slow swings');
+});
+
+test('a saved scenery that does not exist becomes the default, and every scenery has its pictures', () => {
+  assert.deepEqual([readScenery('town'), readScenery('moon'), readScenery(null)], ['town', 'default', 'default']);
+  for (const { id } of SCENERIES) {
+    for (const kind of id === 'default' ? (['small'] as const) : (['small', 'wide', 'tall'] as const)) {
+      assert.ok(existsSync(new URL(`../site/${sceneryPicture(id, kind)}`, import.meta.url)), `${id}, ${kind}`);
+    }
+  }
 });
 
 test('the dice to choose from are the ones there are', () => {
