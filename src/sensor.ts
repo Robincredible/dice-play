@@ -17,13 +17,13 @@ export interface SensorSwitch {
   turn(on: boolean): Promise<boolean>;
 }
 
-/** Makes a switch, as it was left last time: `key` is where that is kept in this browser. While it's on, `heard` gets every event of the sensor. */
-export function makeSensorSwitch<K extends keyof Sensors>(key: string, event: K, heard: (e: Sensors[K]) => void): SensorSwitch {
-  const possible = CLASSES[event] in window && isSecureContext && matchMedia('(pointer: coarse)').matches;
-  const listener = heard as EventListener;
+/** Makes a switch, as it was left last time: `key` is where that is kept in this browser. While it's on, the functions in `heard` get every event of the sensor they are named after. */
+export function makeSensorSwitch(key: string, heard: { [K in keyof Sensors]?: (e: Sensors[K]) => void }): SensorSwitch {
+  const listeners = Object.entries(heard) as [keyof Sensors, EventListener][];
+  const possible = listeners.every(([event]) => CLASSES[event] in window) && isSecureContext && matchMedia('(pointer: coarse)').matches;
 
   /** Asks for the sensor where that is needed (Firefox doesn't have this question): the answer, or null when there is none, because it can't be asked right now or was closed. */
-  async function allowed(): Promise<boolean | null> {
+  async function allowedFor(event: keyof Sensors): Promise<boolean | null> {
     const asker = (window as unknown as Record<string, { requestPermission?: () => Promise<string> }>)[CLASSES[event]]!;
     if (!asker.requestPermission) return true;
     try {
@@ -32,20 +32,26 @@ export function makeSensorSwitch<K extends keyof Sensors>(key: string, event: K,
     } catch { return null; }
   }
 
+  /** The same for all events that are needed. (All asked at once, because only the tap itself counts. An iPhone shows one question for them together.) */
+  async function allowed(): Promise<boolean | null> {
+    const answers = await Promise.all(listeners.map(([event]) => allowedFor(event)));
+    return answers.includes(false) ? false : answers.includes(null) ? null : true;
+  }
+
   let on = possible && localStorage.getItem(key) === 'on';
   /** Starts listening once the sensor is allowed. After a "no" it's off. */
   async function start() {
     const yes = await allowed();
     if (yes === false) turnOff();
     // (Adding the same listener twice does nothing.)
-    else if (yes && on) { window.addEventListener(event, listener); document.removeEventListener('touchend', start); }
+    else if (yes && on) { for (const [event, listener] of listeners) window.addEventListener(event, listener); document.removeEventListener('touchend', start); }
     return yes === true;
   }
   /** Stops listening, and remembers that. */
   function turnOff() {
     on = false;
     localStorage.removeItem(key);
-    window.removeEventListener(event, listener);
+    for (const [event, listener] of listeners) window.removeEventListener(event, listener);
     document.removeEventListener('touchend', start);
   }
 

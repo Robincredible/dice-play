@@ -5,7 +5,7 @@
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
-import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, unitQuat, type DieType, type Quat, type Roll, type Vec3 } from './physics.js';
+import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, readBonus, readLooks, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { eachDie, makeHistory } from './history.js';
@@ -92,7 +92,7 @@ const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
   const shake = makeShake(() => roll());
-  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); });
+  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); }, loosen);
   const past = makeHistory(el, () => refit());
   const smooth = makeSmooth(MOST_DICE);
   const cards = document.createElement('div');
@@ -285,7 +285,7 @@ export function makeTable(el: HTMLElement): Table {
         if (ago < 0 && !ready?.inView(position, spot)) continue; // (still behind the viewer)
         // One that doesn't count goes dark and pale while it comes close.
         const gone = d.out ? m : 0;
-        shots.push({ type: d.type, position, rotation, design: d.design, spot, won: d.roll.number, light: light * (1 - gone), solid: 1 - 0.65 * gone, close: m });
+        shots.push({ type: d.type, position, rotation, design: d.design, spot, won: d.roll.number, light: Math.max(light, live ? m : 0) * (1 - gone), solid: 1 - 0.65 * gone, close: m });
       }
     }
     if (hand && ready) { shots.push(carry(hand, now)); moving = true; }
@@ -473,7 +473,7 @@ export function makeTable(el: HTMLElement): Table {
         const [label, want] = [sensor === shake ? 'Shake' : 'Gravity', !sensor.on()];
         if (want) void sound.unlock(); // (tilting is no tap, so the sound has to be allowed now)
         // (Asked right in this tap, as an iPhone wants it. The answer may take a while.)
-        void sensor.turn(want).then((on) => { button.textContent = want && !on ? `${label} not allowed` : label; show(); });
+        void sensor.turn(want).then((on) => { button.textContent = want && !on ? `${label} not allowed` : label; show(); if (want && on && sensor === tilt) loosen(); }); // (the dice drop right away, to show that it's on)
       } else if ('advantage' in button.dataset) {
         localStorage.setItem(ADVANTAGE_KEY, myAdvantage() ? 'off' : 'on');
       } else if (bonus) {
@@ -558,22 +558,26 @@ export function makeTable(el: HTMLElement): Table {
   // ---- Tilting the phone
 
   /**
-   * The phone was tilted: the dice get loose, and from now on follow() moves them, picture by picture. Lying dice go
-   * back to the table first, their card goes away, and once all of them lie still again that counts as a new roll.
+   * The phone was tilted, or flicked in some direction: the dice get loose, and from now on follow() moves them, picture by
+   * picture. Dice that are held up close fall down to the table first. Their card goes away, and once all of them lie
+   * still again that counts as a new roll.
    */
-  function loosen() {
+  function loosen(flick?: { x: number; z: number }) {
+    if (live && flick && !hand) live.tumble.flick(flick);
     const t = thrown;
     const now = performance.now();
     if (!t?.dice.length || !ready || hand || live || (busy && t.landed)) return; // (busy but landed: a roll is about to start)
     const ages = t.dice.map((d) => over(d, now));
     if (t.dice.some((d, i) => ages[i]! < 0 && (now - d.start < FLYING || ages[i]! + d.roll.seconds < d.roll.touches))) return;
     ready.resize();
-    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0 })), ready.walls(), tilt.lean());
+    const m = closeness(t, now);
+    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0, ...(m > 0.02 ? floating(d, m) : {}) })), ready.walls(), tilt.lean());
+    if (flick) tumble.flick(flick);
     if (tumble.still()) return; // (all of them lie at that edge already)
     busy = true;
     hush();
     dropHint();
-    if (t.zoom?.to) zoomTo(t, 0);
+    if (t.zoom?.to) zoomTo(t, 0); // (only their light and shadow still go by that)
     t.card?.remove();
     t.card = null;
     t.landed = false;
@@ -582,10 +586,24 @@ export function makeTable(el: HTMLElement): Table {
       const die = tumble.dice[i]!;
       const rests = die.rests();
       d.grip?.remove();
-      Object.assign(d, { grip: null, roll: liveRoll(die, rests), from: 0, start: now, lit: rests });
+      Object.assign(d, { grip: null, close: undefined, roll: liveRoll(die, rests), from: 0, start: now, lit: rests });
       live!.dice.set(d, die);
     });
     animate();
+  }
+
+  /**
+   * A die held up close (`m` of the way) as one that really is that high over the table, and the place under it to fall to. Up
+   * close every die is drawn as if it were in the middle of the picture. So here it's turned a little, to look just the same.
+   */
+  function floating(d: Die, m: number): { motion: Motion; onto: Vec3 } {
+    const { position, rotation, spot } = poseOf(d, d.roll.seconds, m);
+    const seen = ready!.onScreen(position, spot);
+    const [x, y] = [(seen.x / el.clientWidth) * 2 - 1, 1 - (seen.y / el.clientHeight) * 2];
+    const high = ready!.heldUp(seen.size, x, y);
+    const eye = ready!.heldUp(Infinity);
+    const turn = turnTo(TO_CAMERA, unit([eye[0] - high[0], eye[1] - high[1], eye[2] - high[2]]), PICTURE_UP);
+    return { motion: { position: high, rotation: mulQuat(turn, rotation), velocity: [0, 0, 0], spin: [0, 0, 0] }, onto: ready!.under(x, y, shapeOf(d.type).rest) };
   }
 
   /** A roll that is still being made: it tells where the die is right now, whatever moment is asked for, and has no end until the die lies still. */

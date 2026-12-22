@@ -3,10 +3,10 @@
 // so the tests can run it too.
 import { makeSensorSwitch, type SensorSwitch } from './sensor.ts';
 
-/** How hard a swing must be (metres per second, per second: walking stays under about 6), how many swings back and forth make a shake, in how much time, and how long it then rests (milliseconds). */
-const HARD = 13;
+/** How hard a swing must be (metres per second, per second: a light shake from the wrist is about 10, walking with the phone in your hand stays under about 6), how many swings back and forth make a shake, in how much time, and how long it then rests (milliseconds). */
+const HARD = 8;
 const SWINGS = 3;
-const WITHIN = 900;
+const WITHIN = 1100;
 const REST = 1200;
 
 /** Where the choice is kept in this browser. */
@@ -52,5 +52,5 @@ export function makeShake(shaken: () => void): SensorSwitch {
     if (spot(x, y, z, performance.now())) shaken();
   }
 
-  return makeSensorSwitch(SHAKE_KEY, 'devicemotion', moved);
+  return makeSensorSwitch(SHAKE_KEY, { devicemotion: moved });
 }

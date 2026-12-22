@@ -32,6 +32,12 @@ const HELP = 8;
 const OFF = 0.5;
 /** When the pull to the side is gone and a die still can't get flat somewhere for this long (seconds), it's rolled again toward the middle, like a cocked die at a real table. */
 const COCKED = 2;
+/** How long a die that floats in front of the viewer takes to fall (seconds), and how fast it hits the table then: a bit slower than it looks, or it would jump up very high. */
+const FALL = 0.5;
+const LANDING = 14;
+/** A flick sends dice off this fast, and a hard one this much faster. */
+const FLICK = 6;
+const HARDER = 7;
 /** The most time one picture can catch up (seconds); after a longer pause the dice just go on from where they were. */
 const LONGEST = 0.05;
 
@@ -50,6 +56,8 @@ interface Loose {
   kicked: number;
   /** For how long it has hardly moved without lying flat. */
   leaning: number;
+  /** A die that still falls: where from, where to, for how long already, and the flick that waits for it to land. */
+  fall: { from: Vec3; to: Vec3; t: number; push: Lean | null } | null;
 }
 
 /** A die as the page sees it. */
@@ -66,6 +74,8 @@ export interface Tumble {
   dice: TumblingDie[];
   /** Goes on for so many seconds with the table leaning like this. Gives the hits, for their sound. */
   go(seconds: number, lean: Lean): Impact[];
+  /** The phone was flicked: sends all dice off that way (its length, up to 1, says how hard). Ones that still fall go once they have landed. */
+  flick(way: Lean): void;
   /** Whether all dice lie still, and none is about to get going. */
   still(): boolean;
   /** Takes a die off the table. */
@@ -74,12 +84,17 @@ export interface Tumble {
   fit(walls: Wall[]): void;
 }
 
-/** Puts dice on a table that starts to lean. The ones that don't rest go on moving as they did. */
-export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean }[], walls: Wall[], lean: Lean, random: () => number = Math.random): Tumble {
-  let loose = dice.map(({ type, motion, rests }): Loose => {
+/**
+ * Puts dice on a table that starts to lean. The ones that don't rest go on moving as they did. A die that was held up close
+ * falls down first, to the place `onto` on the table, and only then goes where the table leans.
+ */
+export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean; onto?: Vec3 }[], walls: Wall[], lean: Lean, random: () => number = Math.random): Tumble {
+  let loose = dice.map(({ type, motion, rests, onto }): Loose => {
     const body = makeBody({ shape: shapeOf(type), start: motion });
-    body.rests = rests;
-    return { body, turn: null, drawn: false, from: motion.position, lean, time: 0, kicked: PAUSE, leaning: 0 };
+    body.rests = rests && !onto;
+    // (It tumbles a little while it falls.)
+    if (onto) body.spin = [(random() - 0.5) * 9, (random() - 0.5) * 9, (random() - 0.5) * 9];
+    return { body, turn: null, drawn: false, from: motion.position, lean, time: 0, kicked: PAUSE, leaning: 0, fall: onto ? { from: motion.position, to: onto, t: 0, push: null } : null };
   });
   let pairs: Pair[] = pairUp(loose.map((l) => l.body));
   let left = 0; // time that wasn't enough for a whole step
@@ -104,13 +119,12 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   }
 
   /** Whether a die should get a kick: it lies there while the table leans, and has somewhere to go. */
-  const wants = (l: Loose) => !l.turn && l.kicked >= PAUSE && l.time < PATIENCE && held.time < ENOUGH && (l.body.rests || (liesFlat(l.body) && Math.hypot(...l.body.vel) < 2)) && Math.hypot(...wayFor(l.body)) > START;
+  const wants = (l: Loose) => !l.turn && !l.fall && l.kicked >= PAUSE && l.time < PATIENCE && held.time < ENOUGH && (l.body.rests || (liesFlat(l.body) && Math.hypot(...l.body.vel) < 2)) && Math.hypot(...wayFor(l.body)) > START;
 
-  /** Gets a lying die going: a little hop that `way`, rolling. (Without it most dice would only slide: a D6 doesn't tip over before 45 degrees.) */
-  function kick(l: Loose, way: Vec3) {
+  /** Gets a lying die going: a little hop that `way`, rolling, `go` fast. (Without it most dice would only slide: a D6 doesn't tip over before 45 degrees.) */
+  function kick(l: Loose, way: Vec3, go = 2 + 4 * Math.min(1, Math.hypot(...way))) {
     const b = l.body;
     const steep = Math.hypot(...way) || 1;
-    const go = 2 + 4 * Math.min(1, steep);
     const [vx, vz] = [(way[0] / steep) * go, (way[2] / steep) * go];
     /** The random part of its spin. */
     const twist = () => (random() - 0.5) * 5;
@@ -119,7 +133,46 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     b.vel = [b.vel[0] + vx, 4.5 + random() * 1.5, b.vel[2] + vz];
     b.spin = [vz * 1.2 + twist(), twist(), -vx * 1.2 + twist()];
     l.kicked = 0;
-    draw(l);
+    if (!l.turn) draw(l);
+  }
+
+  /** Sends a die off after a flick. */
+  function push(l: Loose, { x, z }: Lean) {
+    [l.from, l.time] = [l.body.pos, 0];
+    kick(l, [x, 0, z], FLICK + HARDER * Math.min(1, Math.hypot(x, z)));
+  }
+
+  /** Lets a die fall for one step, ever faster and straight to its place, so it stays at the same point of the screen. Once a corner touches the table, the physics takes over. */
+  function drop(l: Loose) {
+    const { body: b, fall } = l;
+    if (!l.drawn) draw(l);
+    fall!.t += STEP;
+    const k = Math.min(1, fall!.t / FALL);
+    b.pos = addScaled(fall!.from, addScaled(fall!.to, fall!.from, -1), k * k);
+    turnBy(b);
+    if (b.pos[1] - reachOf(b.corners, 0, -1, 0) > 0 && k < 1) return;
+    b.vel = [0, -LANDING, 0];
+    [l.from, l.time] = [b.pos, 0];
+    if (fall!.push) push(l, fall!.push);
+    l.fall = null;
+  }
+
+  /** Turns a falling die on by one step of its spin. */
+  function turnBy(b: Body) {
+    const d = mulQuat([...b.spin, 0], b.rot);
+    b.rot = unitQuat([b.rot[0] + (d[0] * STEP) / 2, b.rot[1] + (d[1] * STEP) / 2, b.rot[2] + (d[2] * STEP) / 2, b.rot[3] + (d[3] * STEP) / 2]);
+    b.corners = b.shape.corners.map((c) => rotate(b.rot, c));
+  }
+
+  /** Goes on with the extra turn of a die. At its end the die really is turned that way. */
+  function turnOn(l: Loose) {
+    const b = l.body;
+    b.still = 0; // (it can't stop before the turn is done)
+    l.turn!.t += STEP;
+    if (l.turn!.t < TURN) return;
+    b.rot = unitQuat(mulQuat(b.rot, l.turn!.by));
+    b.corners = b.shape.corners.map((c) => rotate(b.rot, c));
+    l.turn = null;
   }
 
   /**
@@ -160,7 +213,9 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     held.time += STEP;
     if (Math.hypot(lean.x - held.lean.x, lean.z - held.lean.z) > AGAIN) held = { lean, time: 0 };
     const tired = held.time > ENOUGH + FADE;
-    for (const l of loose) {
+    for (const l of loose) if (l.fall) { drop(l); if (l.turn) turnOn(l); }
+    const down = loose.filter((l) => !l.fall);
+    for (const l of down) {
       const b = l.body;
       l.time += STEP;
       l.kicked += STEP;
@@ -179,8 +234,8 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
         if (b.pos[0] * w.nx + b.pos[2] * w.nz > w.far - 1.5) b.pull = addScaled(b.pull, [w.nx, 0, w.nz], -GRAVITY * OFF);
       }
     }
-    stepAll(loose.map((l) => l.body), pairs, [], 0);
-    for (const l of loose) {
+    stepAll(down.map((l) => l.body), down.length < loose.length ? pairUp(down.map((l) => l.body)) : pairs, [], 0);
+    for (const l of down) {
       const b = l.body;
       if (b.rests) {
         // Perfectly flat, also the last tiny bit.
@@ -201,13 +256,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
         b.corners = b.shape.corners.map((c) => rotate(b.rot, c));
         b.spin = addScaled([0, 0, 0], b.spin, 0.9);
       } else if (b.still) b.rot = blend(b.rot, flatEnd(b), 0.15);
-      if (!l.turn) continue;
-      b.still = 0; // (it can't stop before the turn is done)
-      l.turn.t += STEP;
-      if (l.turn.t < TURN) continue;
-      b.rot = unitQuat(mulQuat(b.rot, l.turn.by));
-      b.corners = b.shape.corners.map((c) => rotate(b.rot, c));
-      l.turn = null;
+      if (l.turn) turnOn(l);
     }
   }
 
@@ -234,6 +283,11 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
       left += Math.min(LONGEST, seconds);
       for (; left >= STEP; left -= STEP) step();
       return loose.flatMap((l) => l.body.impacts.splice(0));
+    },
+    /** (The table counts as moved, so nobody is tired.) */
+    flick(way) {
+      held = { lean, time: 0 };
+      for (const l of loose) if (l.fall) l.fall.push = way; else push(l, way);
     },
     still: () => loose.every((l) => l.body.rests && !wants(l)),
     /** The others go on without it. */
