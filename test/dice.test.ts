@@ -174,46 +174,88 @@ test('tilting the table brings dice to the lower side, flat next to each other',
 });
 
 test('dice on a flat table stay where they are, with their number', () => {
-  const { rolls, ends } = tilt(['d20', 'd6', 'd4'], seeded(5), () => ({ x: 0.1, z: -0.1 }));
+  const { rolls, ends } = tilt(['d20', 'd6', 'd4'], seeded(5), () => ({ x: 0.02, z: -0.03 }));
   rolls.forEach((r, i) => {
     assert.equal(ends[i]!.number, r.number);
     assert.deepEqual(ends[i]!.position, r.motion(r.seconds).position);
   });
 });
 
-test('a tilted die is fair, also when it always starts from the same number and is only tipped for a moment', () => {
-  const random = seeded(32);
-  for (const [type, many] of ALL) for (const [moment, each] of [[0.2, 30], [9, 15]] as const) {
-    const counts = new Array<number>(many + 1).fill(0);
-    for (let i = 0; i < many * each; i++) counts[tilt([type], random, (t) => (t < moment ? { x: 0.3, z: 0 } : { x: 0, z: 0 })).ends[0]!.number]!++;
-    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+test('a slight tilt only slides a die down on its side, further when it is steeper, and a strong one tips it over', () => {
+  const random = seeded(34);
+  for (const [type] of ALL) {
+    const shape = shapeOf(type);
+    /** Tilts the table to the right for so long: how far the die went, and how far it was from lying flat at most (1 is flat). */
+    const slide = (x: number, seconds: number) => {
+      const table = makeTumble([{ type, motion: { position: [-3.5, shape.rest, 0], velocity: [0, 0, 0], spin: [0, 0, 0], rotation: rollDie(type, 16, random).motion(9).rotation }, rests: true }], PHONE, { x, z: 0 }, random);
+      const die = table.dice[0]!;
+      const number = die.number();
+      let flat = 1;
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        table.go(1 / 60, { x, z: 0 });
+        const { rotation, position } = die.motion();
+        flat = Math.min(flat, rotate(rotation, topSide(shape, rotation).normal)[1]);
+        if (x < 0.2) assert.ok(Math.abs(position[2]) < 0.1 && position[1] < shape.rest + 0.05, `${type} goes straight down the slope and doesn't jump`);
+      }
+      if (x < 0.2) assert.equal(die.number(), number, 'it keeps its number');
+      return { far: die.motion().position[0] + 3.5, flat };
+    };
+    const [slight, more, strong] = [slide(0.08, 2), slide(0.16, 2), slide(0.85, 1.5)];
+    assert.ok(slight.flat > 0.99 && more.flat > 0.99, `${type} stays on its side`);
+    assert.ok(slight.far > 0.5 && more.far > slight.far * 1.5 && more.far < 4, `${type} slid ${slight.far} and ${more.far}`);
+    assert.ok(strong.flat < 0.95, `${type} tips over`);
   }
 });
 
-test('dice held up close fall straight down first, then go where the phone is flicked, and are fair', () => {
+test('dice that were only laid down do not count as rolled when they slide, but after a flick they do', () => {
+  const lies = rollDie('d20', 16, seeded(6), 20);
+  const table = makeTumble([{ type: 'd20', motion: lies.motion(9), rests: true, fair: false }], PHONE, { x: 0.2, z: 0 }, seeded(6));
+  for (let i = 0; i < 60; i++) table.go(1 / 60, { x: 0.2, z: 0 });
+  assert.ok(!table.fair());
+  table.flick({ x: -0.5, z: 0 });
+  assert.ok(table.fair());
+});
+
+test('dice held up close fall straight down first, then go where the phone is flicked or tilted, and are fair', () => {
   const random = seeded(33);
   for (const [type, many] of ALL) {
     const counts = new Array<number>(many + 1).fill(0);
     let went = 0;
-    for (let i = 0; i < many * 30; i++) {
+    for (let i = 0; i < many * 45; i++) {
+      const lean = { x: 0, z: i % 3 ? 0 : 0.5 };
       const from: Motion = { position: [0, 11, 4], velocity: [0, 0, 0], spin: [0, 0, 0], rotation: [0, 0, 0, 1] };
-      const table = makeTumble([{ type, motion: from, rests: true, onto: [0, shapeOf(type).rest, 0] }], PHONE, { x: 0, z: 0 }, random);
+      const table = makeTumble([{ type, motion: from, rests: true, onto: [0, shapeOf(type).rest, 0] }], PHONE, lean, random);
       const die = table.dice[0]!;
-      if (i % 2) table.flick({ x: 0.6, z: 0 });
+      if (i % 3 === 1) table.flick({ x: 0.6, z: 0 });
       let t = 0;
       while (!table.still()) {
         const high = die.motion().position[1] > 3;
-        table.go(1 / 60, { x: 0, z: 0 });
+        table.go(1 / 60, lean);
         t += 1 / 60;
         if (high) assert.ok(Math.abs(die.motion().position[0]) < 1e-9, 'straight down');
         assert.ok(t > 0.3 || !die.rests(), 'it takes a moment');
         assert.ok(t < 30, 'it stops');
       }
       counts[die.number()]!++;
-      if (i % 2) went += die.motion().position[0];
+      if (i % 3 === 1) went += die.motion().position[0];
       endsWell(type, { number: die.number(), seconds: 0, at: () => die.motion() } as unknown as Roll);
     }
     assert.ok(went / (many * 15) > 1, `${type} goes the way of the flick`);
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('a flick makes laid dice fair', () => {
+  const random = seeded(35);
+  for (const [type, many] of ALL) {
+    const lies = rollDie(type, 16, random, 1).motion(9);
+    const counts = new Array<number>(many + 1).fill(0);
+    for (let i = 0; i < many * 40; i++) {
+      const table = makeTumble([{ type, motion: lies, rests: true, fair: false }], PHONE, { x: 0, z: 0 }, random);
+      table.flick({ x: 0.4, z: 0.2 });
+      while (!table.still()) table.go(1 / 60, { x: 0, z: 0 });
+      counts[table.dice[0]!.number()]!++;
+    }
     assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
   }
 });
@@ -232,6 +274,7 @@ test('a flick is a quick jerk or turn of the wrist, and its way back is not anot
   assert.deepEqual(flicks((t) => -wrist(t)), [-1]);
   assert.deepEqual(flicks(() => 0, (t) => (t > 0.2 && t < 0.3 ? 11 : t > 0.3 && t < 0.4 ? -11 : 0)), [1], 'a jerk to the right');
   assert.deepEqual(flicks((t) => Math.min(0.5, t)), [], 'a calm tilt');
+  assert.deepEqual(flicks((t) => Math.max(0, 0.7 - t * 4)), [], 'quickly back to level');
   assert.deepEqual(flicks(() => 0, (t) => 5 * Math.sin(t * 12)), [], 'walking');
 });
 

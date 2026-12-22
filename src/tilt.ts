@@ -63,11 +63,11 @@ export function makeFlickSpotter() {
     return { x: x * k, z: z * k };
   };
   return {
-    /** Compares the lean with the ones just before. */
+    /** Compares the lean with the ones just before. (Bringing the phone back to level quickly isn't a flick: the dice should just stop then.) */
     leaned({ x, z }: Lean, now: number): Lean | null {
       leans = [...leans.filter((l) => now - l.t <= QUICK), { x, z, t: now }];
       const [dx, dz] = [x - leans[0]!.x, z - leans[0]!.z];
-      return Math.hypot(dx, dz) > TWIST ? flick(dx * 2, dz * 2, now) : null;
+      return Math.hypot(dx, dz) > TWIST && Math.hypot(x, z) > Math.hypot(leans[0]!.x, leans[0]!.z) * 0.85 ? flick(dx * 2, dz * 2, now) : null;
     },
     /** The dice go the way the phone was jerked. */
     jerked: ({ x, z }: Lean, now: number): Lean | null => (Math.hypot(x, z) > JERK ? flick(x / 20, z / 20, now) : null),

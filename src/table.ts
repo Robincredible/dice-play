@@ -54,8 +54,8 @@ export interface Table {
 interface Die { type: DieType; design: DieDesign; place: number; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean }
 /** How a die is held up close to show its number. */
 interface Pose { position: Vec3; rotation: Quat; spot: Spot }
-/** The dice on the table: whether all of them have stopped, their card, how close they are, and the dice in the order the card names them. */
-interface Throw { dice: Die[]; named?: Die[]; landed: boolean; card: HTMLElement | null; zoom?: Zoom }
+/** The dice on the table: whether all of them have stopped, whether they were rolled (not when they were only laid there), their card, how close they are, and the dice in the order the card names them. */
+interface Throw { dice: Die[]; named?: Die[]; landed: boolean; rolled: boolean; card: HTMLElement | null; zoom?: Zoom }
 /** Coming close (`to` 1) or going back to the table (0): how close it was at the start, and when that was. */
 interface Zoom { from: number; to: 0 | 1; start: number }
 /** The die in somebody's hand: where it is and how it turns, where the pointer is (-1 to 1), and where that was lately. */
@@ -340,8 +340,11 @@ export function makeTable(el: HTMLElement): Table {
   function land(t: Throw) {
     t.landed = true;
     busy = false;
+    const chance = !live || live.tumble.fair();
     live = null;
     tilt.settle(); // (from here on it has to be tilted again)
+    if (!t.rolled && !chance) { showHint(); return; } // (they lay there with their highest number up and only slid along: that's no roll)
+    t.rolled = true;
     const order = DICE_TYPES.map((x) => x.type);
     const dice = [...t.dice].sort((a, b) => order.indexOf(b.type) - order.indexOf(a.type));
     const result = score(dice.map((d) => ({ type: d.type, number: d.roll.number })), { bonus: myBonus(), advantage: myAdvantage() });
@@ -558,7 +561,7 @@ export function makeTable(el: HTMLElement): Table {
     const start = performance.now();
     // (Without motion they start at the end: the dice lying there.)
     const dice = rolls.map((roll, i): Die => ({ type: types[i]!, design: designById(looks[i]), place: i, roll, from: calm ? roll.seconds : from, start, grip: null }));
-    thrown = { dice, landed: false, card: null };
+    thrown = { dice, landed: false, rolled: true, card: null };
     if (loud && !calm) playSounds(rolls, from);
     animate();
   }
@@ -579,7 +582,8 @@ export function makeTable(el: HTMLElement): Table {
     if (t.dice.some((d, i) => ages[i]! < 0 && (now - d.start < FLYING || ages[i]! + d.roll.seconds < d.roll.touches))) return;
     ready.resize();
     const m = closeness(t, now);
-    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0, ...(m > 0.02 ? floating(d, m) : {}) })), ready.walls(), tilt.lean());
+    if (m && m < 0.5) return; // (they are only just coming up, or still going down)
+    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0, fair: t.rolled, ...(m ? floating(d, m) : {}) })), ready.walls(), tilt.lean());
     if (flick) tumble.flick(flick);
     if (tumble.still()) return; // (all of them lie at that edge already)
     busy = true;
@@ -666,7 +670,7 @@ export function makeTable(el: HTMLElement): Table {
       const roll = endAt(rollDie(type, 16, Math.random, type === 'd100' ? 9 : Number(type.slice(1))), { x: spots[i]!.x - mx, y: spots[i]!.y - my });
       return { type, design: designById(looks[i]), place: i, roll, from: roll.seconds, start: performance.now(), grip: null };
     });
-    thrown = { dice, landed: true, card: null };
+    thrown = { dice, landed: true, rolled: false, card: null };
     showHint();
     animate();
   }
@@ -674,7 +678,7 @@ export function makeTable(el: HTMLElement): Table {
   /** The card without a roll: dice lying there stay as they are. */
   function choose() {
     if (busy) return;
-    thrown ||= { dice: [], landed: true, card: null };
+    thrown ||= { dice: [], landed: true, rolled: false, card: null };
     if (!thrown.card) makeCard('<div class="dice-said"><span>Your dice</span></div>', thrown);
     animate();
   }
