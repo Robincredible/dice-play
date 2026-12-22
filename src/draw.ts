@@ -209,11 +209,11 @@ vec4 medium(vec3 p) {
     vec3 flake = f.y < .5 ? vec3(.86, .06, .16) : f.y < .72 ? vec3(1., .25, .62) : f.y < .88 ? vec3(1., .93, .80) : vec3(1., .62, .05);
     return vec4(mix(c, flake, f.x), 1.25 + f.x * 22.);
   }
-  if (uResin == 2) { // Tide: milky blue waves under clear resin
+  if (uResin == 2) { // Tide: milky blue waves under light, see-through aqua (without a colour of its own it would look gray)
     float top = -.02 + (noise(vec3(p.x * 2.4, 3., p.z * 2.4)) - .5) * 1.3;
     float milk = smoothstep(.07, -.07, p.y - top);
     vec3 c = mix(vec3(.0, .40, .66), vec3(.06, .70, .88), smoothstep(-.9, .3, p.y + noise(p * 3.) * .3));
-    return vec4(mix(vec3(.80, .95, 1.), c, milk), .10 + milk * 7.);
+    return vec4(mix(vec3(.24, .96, .96), c, milk), 1.6 + milk * 5.5);
   }
   if (uResin == 3) { // Lagoon: clear teal full of gold dust
     vec2 a = bits(p, 13., .13, vec3(.17)), b = bits(p + 5., 23., .16, vec3(.22));
