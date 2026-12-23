@@ -48,8 +48,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
 /* ---- The table (src/table.ts): the dice roll on a see-through canvas over the background. */
 #table { position: fixed; inset: 0; overflow: hidden; }
-/* (The page's name is there for screen readers only.) */
-#table h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+/* (The page's name, and the result in a sentence, are there for screen readers only.) */
+#table h1, .dice-spoken { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .dice-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
 /* What you grab a lying die by (no scrolling there). */
 .dice-grip { position: absolute; z-index: 2; border-radius: 50%; cursor: grab; touch-action: none; }
@@ -81,7 +81,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 /* ---- The card with the result and everything to choose from, at the bottom. */
 .dice-cards { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(24 * var(--px) + var(--safe-bottom)); padding: 0 calc(12 * var(--px)); display: flex; justify-content: center; pointer-events: none; }
 .dice-card {
-  padding: calc(8 * var(--px)) calc(20 * var(--px)) calc(8 * var(--px)) calc(22 * var(--px)); border-radius: calc(14 * var(--px)); white-space: nowrap; opacity: 0; transform: translateY(calc(-10 * var(--px))); transition: opacity .3s, transform .3s;
+  position: relative; padding: calc(8 * var(--px)) calc(20 * var(--px)) calc(8 * var(--px)) calc(22 * var(--px)); border-radius: calc(14 * var(--px)); white-space: nowrap; opacity: 0; transform: translateY(calc(-10 * var(--px))); transition: opacity .3s, transform .3s;
   background: rgba(12, 14, 26, .82); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 calc(8 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, .5);
 }
 .dice-card.on { opacity: 1; transform: none; }
@@ -89,28 +89,33 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-said b { font: 900 calc(44 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; color: var(--ink, #ffd27a); }
 .dice-said span { font-size: calc(17 * var(--px)); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
 .dice-card.crit { border-color: #ffc861; box-shadow: 0 0 calc(34 * var(--px)) rgba(255, 190, 80, .5); }
-.dice-card.fumble b { color: #ff6b6b; }
+.dice-card.fumble .dice-said b { color: #ff6b6b; }
 .dice-each { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 calc(12 * var(--px)); max-width: calc(260 * var(--px)); margin: 0 auto calc(2 * var(--px)); font-size: calc(13 * var(--px)); }
 .dice-each span { opacity: .85; }
 .dice-each b { color: var(--ink); }
 .dice-each s { opacity: .6; }
 .dice-card.on .dice-choose { pointer-events: auto; }
 .dice-choose button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
-.dice-set { display: flex; justify-content: center; margin-top: calc(4 * var(--px)); }
-.dice-set > div { position: relative; }
-.dice-set button[data-add] { display: grid; justify-items: center; width: calc(38 * var(--px)); font-size: calc(11 * var(--px)); font-weight: 600; opacity: .6; transition: opacity .15s; }
-.dice-set button[data-add] img { width: calc(32 * var(--px)); height: calc(32 * var(--px)); transition: transform .15s; }
-.dice-set button.on, .dice-set button[data-add]:not(:disabled):hover { opacity: 1; }
-.dice-set button[data-add]:not(:disabled):hover img { transform: scale(1.12); }
-.dice-set button:disabled { cursor: default; }
-/* How many of a die, which is also the button for one less: it shows a minus when you point at it. */
-.dice-less { position: absolute; top: calc(-7 * var(--px)); right: calc(-3 * var(--px)); min-width: calc(20 * var(--px)); height: calc(20 * var(--px)); display: grid; place-items: center; }
-.dice-less[hidden] { display: none; }
-.dice-less b { min-width: calc(16 * var(--px)); height: calc(16 * var(--px)); border-radius: calc(8 * var(--px)); background: #e50914; color: #fff; font-size: calc(11 * var(--px)); line-height: calc(16 * var(--px)); text-align: center; }
-.dice-less:not(:disabled):hover b { font-size: 0; }
-.dice-less:not(:disabled):hover b::before { content: "\2212"; font-size: calc(13 * var(--px)); }
+.dice-set { display: flex; justify-content: center; align-items: flex-end; margin-top: calc(4 * var(--px)); }
+.dice-set button[data-add] { display: grid; justify-items: center; width: calc(40 * var(--px)); font-size: calc(13 * var(--px)); font-weight: 600; touch-action: manipulation; }
+.dice-set button[data-add] img { width: calc(32 * var(--px)); height: calc(32 * var(--px)); transition: transform .15s, opacity .15s; }
+/* (Only what isn't chosen is dim, and all pictures are when there is no room for one more.) */
+.dice-set button[data-add] > * { opacity: .65; }
+.dice-set button.on > *, .dice-set button[data-add]:not([aria-disabled="true"]):hover > * { opacity: 1; }
+.dice-set button[data-add][aria-disabled="true"] img { opacity: .3; }
+.dice-set button.on[aria-disabled="true"] img { opacity: .65; }
+.dice-set button[data-add]:not([aria-disabled="true"]):hover img { transform: scale(1.12); }
+.dice-set button:disabled, .dice-choose [aria-disabled="true"] { cursor: default; }
+/* Over each chosen die: how many there are, with a minus to take one away. It has its own place, so nobody hits it who wants to add one. */
+.dice-choose .dice-less { display: flex; justify-content: center; align-items: center; gap: calc(5 * var(--px)); width: calc(38 * var(--px)); height: calc(26 * var(--px)); margin: 0 auto calc(3 * var(--px)); border-radius: calc(13 * var(--px)); background: rgba(255, 255, 255, .13); font-size: calc(14 * var(--px)); font-weight: 700; line-height: 1; touch-action: manipulation; }
+.dice-choose .dice-less:hover { background: rgba(255, 255, 255, .26); }
+/* (Its place stays free, or the dice would move away under the pointer when the first minus comes.) */
+.dice-choose .dice-less.none { visibility: hidden; }
+/* Why a press did nothing, for a moment, over the top of the card. */
+.dice-why { position: absolute; z-index: 1; left: 50%; top: calc(8 * var(--px)); transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: calc(9 * var(--px)) calc(14 * var(--px)); border-radius: calc(10 * var(--px)); background: #fff; color: #14101c; font-size: calc(14 * var(--px)); font-weight: 600; white-space: normal; text-align: center; }
+.dice-why:empty { visibility: hidden; padding: 0; }
 /* What is done with the roll: a bonus, advantage or disadvantage, and (on a phone) shaking and gravity. */
-.dice-extra { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; }
+.dice-extra { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(13 * var(--px)); font-weight: 600; }
 .dice-extra > div { display: flex; align-items: center; border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-extra span b { display: inline-block; min-width: calc(24 * var(--px)); text-align: center; font-variant-numeric: tabular-nums; }
 .dice-extra button { height: calc(28 * var(--px)); touch-action: manipulation; }
@@ -118,16 +123,20 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-choose .dice-switch { padding: 0 calc(10 * var(--px)); border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-choose .dice-switch[aria-pressed="true"] { background: #fff; color: #14101c; }
 .dice-extra .dice-edge button { width: auto; font-size: inherit; line-height: inherit; background: none; }
-.dice-extra button:disabled { opacity: .4; cursor: default; }
-.dice-choose .dice-go { display: block; margin: calc(8 * var(--px)) auto calc(6 * var(--px)); padding: calc(5 * var(--px)) calc(16 * var(--px)); border-radius: calc(6 * var(--px)); background: #e50914; color: #fff; font-size: calc(13 * var(--px)); font-weight: 700; }
-.dice-choose .dice-go:hover { background: #f6121d; }
+/* (Shake and gravity stay side by side, also when they don't fit beside the rest.) */
+.dice-extra > .dice-move { gap: calc(6 * var(--px)); background: none; }
+.dice-extra .dice-move button { width: auto; font-size: inherit; line-height: inherit; }
+.dice-extra button:disabled, .dice-extra [aria-disabled="true"] { opacity: .45; cursor: default; }
+.dice-choose .dice-go { display: block; min-height: calc(36 * var(--px)); margin: calc(10 * var(--px)) auto calc(6 * var(--px)); padding: calc(5 * var(--px)) calc(20 * var(--px)); border-radius: calc(6 * var(--px)); background: #e50914; color: #fff; font-size: calc(15 * var(--px)); font-weight: 700; touch-action: manipulation; }
+/* (Only with a mouse: on a phone the last button that was tapped would stay dark.) */
+@media (hover: hover) { .dice-choose .dice-go:hover { background: #c40812; } }
 /* The button with the arrow that shows the looks. Only a phone has it, see further down. */
 .dice-choose .dice-more { display: none; }
 /* With several dice: which of them the look is for. */
-.dice-which { display: flex; justify-content: center; align-items: center; gap: calc(4 * var(--px)); margin-top: calc(8 * var(--px)); }
+.dice-which { display: flex; justify-content: center; align-items: center; gap: calc(4 * var(--px)); min-height: calc(32 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(13 * var(--px)); font-weight: 600; }
 .dice-which[hidden], .dice-which [hidden] { display: none; }
 .dice-choose .dice-which button { height: calc(32 * var(--px)); min-width: calc(32 * var(--px)); padding: 1px; border-radius: calc(16 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; background: rgba(255, 255, 255, .09); touch-action: manipulation; }
-.dice-choose .dice-which button:first-child { padding: 0 calc(10 * var(--px)); }
+.dice-choose .dice-which [data-die="-1"] { padding: 0 calc(10 * var(--px)); }
 .dice-choose .dice-which button:hover { background: rgba(255, 255, 255, .22); }
 .dice-choose .dice-which [aria-pressed="true"] { background: #fff; color: #14101c; }
 .dice-which img { display: block; width: calc(28 * var(--px)); height: calc(28 * var(--px)); margin: auto; }
@@ -220,6 +229,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 /* A phone on its side has little height: the looks stand in two rows instead of three. */
 @media (max-height: 620px) and (orientation: landscape) {
   .dice-which { margin-top: 0; }
+  .dice-cards { align-items: flex-end; padding-bottom: calc(10px + var(--safe-bottom)); }
   .dice-pick { grid-template-columns: repeat(11, 28px); margin-top: 0; }
   .dice-pick button { width: 28px; height: 34px; }
   .dice-pick img { width: 26px; height: 26px; }
@@ -227,16 +237,29 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 }
 /* On a phone, upright or on its side, the looks are hidden until the button with the arrow is pressed: the dice get that room. */
 @media (max-width: 640px), (max-height: 620px) and (orientation: landscape) {
-  .dice-do { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; max-width: 344px; margin: 8px auto 6px; }
+  /* (Everything is made for a thumb here. On a wide phone the bonus and all switches just fit on one row.) */
+  .dice-card { padding: 8px 11px; }
+  .dice-set button[data-add] { width: 44px; }
+  /* (The card stands on the bottom here, so the dice stay in their place when the first minus comes.) */
+  .dice-choose .dice-less { width: 40px; height: 28px; }
+  .dice-choose .dice-less.none { display: none; }
+  .dice-extra { gap: 6px 5px; margin-top: 6px; }
+  .dice-extra button { height: 36px; }
+  .dice-extra > div { border-radius: 18px; }
+  .dice-extra > div button { width: 38px; }
+  .dice-choose .dice-extra .dice-switch { width: auto; padding: 0 9px; border-radius: 18px; }
   .dice-edge span { display: none; } /* ("Adv" and "Dis" fit beside the bonus, so the card doesn't get higher) */
-  .dice-choose .dice-go { margin: 0; }
-  .dice-choose .dice-more { display: flex; align-items: center; gap: 6px; height: 28px; font-size: 12px; font-weight: 600; touch-action: manipulation; }
+  .dice-do { display: flex; gap: 8px; max-width: 330px; margin: 8px auto 4px; }
+  .dice-choose .dice-go { flex: 1; min-height: 46px; margin: 0; padding: 4px 10px; border-radius: 10px; font-size: 16px; line-height: 1.15; white-space: normal; text-wrap: balance; }
+  .dice-choose .dice-more { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 600; touch-action: manipulation; }
   .dice-more svg { width: 12px; height: 12px; transition: transform .2s; }
   .looks-open .dice-more svg { transform: rotate(180deg); }
-  .dice-choose:not(.looks-open) .dice-looks { display: none; }
+  /* (The looks stand in the place of the rest, so the dice they are for stay big.) */
+  .dice-choose:not(.looks-open) .dice-looks, .looks-open .dice-set, .looks-open .dice-extra { display: none; }
 }
-@media (max-width: 400px) { .dice-what span { display: none; } }
 /* (On the narrowest phones the four buttons along the top only fit with the shorter names.) */
+@media (max-width: 410px) { .dice-extra > div button { width: 36px; } .dice-choose .dice-extra .dice-switch { padding: 0 8px; } }
+@media (max-width: 350px) { .dice-set button[data-add], .dice-choose .dice-less { width: 36px; } }
 @media (max-width: 350px) { .dice-corner > div > button > span { display: none; } }
 @media (max-width: 640px) { .dice-said b { font-size: 34px; } .dice-said span { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { .dice-card, .dice-more svg { transition: none; } }

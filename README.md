@@ -21,9 +21,10 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Throw one die yourself | Drag it, swing, and let go |
 | Push other dice aside | Throw a die at them. The ones that lie still keep their number |
 | Drop one die | Drag it, hold still, and let go |
-| Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first. On a phone, press "Looks" on the card to show the looks |
+| Choose other dice | On the card that shows the result (Shift + D opens it before the first roll), press a die to add one, and the minus over it to take one away |
+| Choose another look | Press it on the card. On a phone, press "Looks" first: the looks then stand in the place of the other choices, and another press brings those back |
 | Give one die its own look | With two or more dice, press its little picture beside "All" on the card, then a look. "All" gives every die the same look again |
-| Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
+| Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card, and hold them to go faster |
 | Roll with advantage or disadvantage | Press "Advantage" or "Disadvantage" on the card ("Adv" or "Dis" on a phone), and press it again to switch it off. It needs exactly one D20 among your dice, and room for a second. The D20 that doesn't count goes dark and says so |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
 | Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone: a little, and they slide to the lower side; more, and they tumble there (a round D20 sooner than a D6), or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
