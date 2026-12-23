@@ -1,5 +1,5 @@
 // Which dice are rolled: the seven of a tabletop set, how many of each, what they are called, how each one looks
-// and what a whole roll adds up to, with a bonus and with advantage. No drawing and no browser code besides the saved choice, so the
+// and what a whole roll adds up to, with a bonus and with advantage or disadvantage. No drawing and no browser code besides the saved choice, so the
 // tests can run it too.
 import type { DieType } from './physics.js';
 
@@ -26,8 +26,10 @@ export const MOST_NAME = 30;
 
 /** One die of a finished roll. D10s go from 1 to 10, where 10 is the side with 0 (or 00). */
 export interface Rolled { type: DieType; number: number }
-/** What is done with the numbers: a bonus is added, and with advantage only the highest D20 counts. */
-export interface Extras { bonus: number; advantage: boolean }
+/** Two D20s of which one counts: the higher one with advantage, the lower one with disadvantage. Null: neither of them. */
+export type Edge = 'advantage' | 'disadvantage' | null;
+/** What is done with the numbers: a bonus is added, and with advantage or disadvantage only one D20 counts. */
+export interface Extras { bonus: number; edge: Edge }
 /** Everything that is chosen for a roll: the dice, and what is done with their numbers. */
 export interface Choice extends Extras { dice: DieType[] }
 /** A choice somebody saved under a name. */
@@ -58,13 +60,14 @@ export function total(dice: Rolled[]): number {
 }
 
 /**
- * The result of a roll with everything that belongs to it. With advantage the highest D20 counts and
- * the other D20s are out (with equal ones, the first counts). Other dice always count.
+ * The result of a roll with everything that belongs to it. With advantage the highest D20 counts,
+ * with disadvantage the lowest, and the other D20s are out (with equal ones, the first counts). Other dice always count.
  */
-export function score(rolled: Rolled[], { bonus, advantage }: Extras): Result {
-  const highest = Math.max(...rolled.filter((d) => d.type === 'd20').map((d) => d.number));
-  const best = rolled.findIndex((d) => d.type === 'd20' && d.number === highest);
-  const dice = rolled.map((d, i) => ({ ...d, out: advantage && d.type === 'd20' && i !== best }));
+export function score(rolled: Rolled[], { bonus, edge }: Extras): Result {
+  const d20s = rolled.filter((d) => d.type === 'd20').map((d) => d.number);
+  const wanted = edge === 'disadvantage' ? Math.min(...d20s) : Math.max(...d20s);
+  const chosen = rolled.findIndex((d) => d.type === 'd20' && d.number === wanted);
+  const dice = rolled.map((d, i) => ({ ...d, out: edge !== null && d.type === 'd20' && i !== chosen }));
   const counts = dice.filter((d) => !d.out);
   const alone = counts.length === 1 ? counts[0]! : null;
   return { total: total(counts) + bonus, bonus, natural: alone?.type === 'd20' && (alone.number === 20 || alone.number === 1), dice };
@@ -73,11 +76,14 @@ export function score(rolled: Rolled[], { bonus, advantage }: Extras): Result {
 /** The moment a die of a finished roll gets: 'crit' for a D20 on 20, 'fumble' for one on 1, and none for the rest. One that doesn't count (`out`) never gets one, and what else was rolled makes no difference. */
 export const momentOf = (d: Result['dice'][number]): 'crit' | 'fumble' | null => (d.out || d.type !== 'd20' ? null : d.number === 20 ? 'crit' : d.number === 1 ? 'fumble' : null);
 
-/** Whether these dice can be rolled with advantage: there is exactly one D20, and room for a second one. */
+/** Whether these dice can be rolled with advantage or disadvantage: there is exactly one D20, and room for a second one. */
 export const canHaveAdvantage = (set: DieType[]) => set.filter((t) => t === 'd20').length === 1 && set.length < MOST_DICE;
 
-/** The dice that are really thrown: with advantage a second D20 joins the first. */
-export const thrownSet = (set: DieType[], advantage: boolean): DieType[] => (advantage && canHaveAdvantage(set) ? [...set, 'd20'] : set);
+/** The dice that are really thrown: with advantage or disadvantage a second D20 joins the first. */
+export const thrownSet = (set: DieType[], edge: Edge): DieType[] => (edge && canHaveAdvantage(set) ? [...set, 'd20'] : set);
+
+/** Reads a saved choice of advantage or disadvantage. ("on" is advantage, from when there was no disadvantage yet.) */
+export const readEdge = (saved: string | null): Edge => (saved === 'on' || saved === 'advantage' ? 'advantage' : saved === 'disadvantage' ? saved : null);
 
 /** Reads a saved bonus: a whole number from -20 to 20, or 0 when it makes no sense. */
 export function readBonus(saved: string | null): number {
@@ -97,7 +103,7 @@ export function setText(set: DieType[]): string {
 }
 
 /** A whole choice in words: "D20 + 2D6 + 5 with advantage". */
-export const rollText = ({ dice, bonus, advantage }: Choice) => `${setText(dice)}${bonus ? ` ${bonus > 0 ? '+' : '\u2212'} ${Math.abs(bonus)}` : ''}${advantage ? ' with advantage' : ''}`;
+export const rollText = ({ dice, bonus, edge }: Choice) => `${setText(dice)}${bonus ? ` ${bonus > 0 ? '+' : '\u2212'} ${Math.abs(bonus)}` : ''}${edge ? ` with ${edge}` : ''}`;
 
 /** Reads a saved choice ("d20,d6,d6"); a single D20 when there is none or it makes no sense. */
 export function readSet(saved: string | null): DieType[] {
@@ -145,11 +151,13 @@ export function readSaved(saved: string | null): SavedRoll[] {
   let list: unknown;
   try { list = JSON.parse(saved || '[]'); } catch { return []; }
   if (!Array.isArray(list)) return [];
-  return (list as (Partial<SavedRoll> | null)[]).flatMap((r): SavedRoll[] => {
+  return (list as (Partial<SavedRoll> & { advantage?: unknown } | null)[]).flatMap((r): SavedRoll[] => {
     const name = typeof r?.name === 'string' ? cleanName(r.name) : '';
     const dice = r?.dice;
     if (!name || !Array.isArray(dice) || !dice.length || dice.length > MOST_DICE || !dice.every((t) => DICE_TYPES.some((d) => d.type === t))) return [];
-    return [{ name, dice, bonus: readBonus(String(r!.bonus)), advantage: r!.advantage === true && canHaveAdvantage(dice) }];
+    // (The first saved rolls had `advantage: true` or false, from when there was no disadvantage yet.)
+    const edge = readEdge(r!.advantage === true ? 'advantage' : String(r!.edge));
+    return [{ name, dice, bonus: readBonus(String(r!.bonus)), edge: canHaveAdvantage(dice) ? edge : null }];
   }).slice(0, MOST_SAVED);
 }
 

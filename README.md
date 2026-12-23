@@ -9,8 +9,8 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
-- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
-- **Natural 20s and 1s get their moment:** a D20 that lands on 20 glows and chimes, one on 1 gets a sad little thud. (Not the D20 that advantage leaves out.)
+- **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
+- **Natural 20s and 1s get their moment:** a D20 that lands on 20 glows and chimes, one on 1 gets a sad little thud. (Not the D20 that is left out with advantage or disadvantage.)
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
@@ -24,10 +24,10 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first. On a phone, press "Looks" on the card to show the looks |
 | Give one die its own look | With two or more dice, press its little picture beside "All" on the card, then a look. "All" gives every die the same look again |
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
-| Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
+| Roll with advantage or disadvantage | Press "Advantage" or "Disadvantage" on the card ("Adv" or "Dis" on a phone), and press it again to switch it off. It needs exactly one D20 among your dice, and room for a second. The D20 that doesn't count goes dark and says so |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
 | Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone: a little, and they slide to the lower side; more, and they tumble there (a round D20 sooner than a D6), or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
-| Save a roll, and roll it with one press | Choose the dice, bonus and advantage on the card, press "Saved rolls" in the corner, type a name and press "Save". From then on, press its name in that list to roll it, or the cross to delete it. The same name again replaces it |
+| Save a roll, and roll it with one press | Choose the dice, bonus and advantage or disadvantage on the card, press "Saved rolls" in the corner, type a name and press "Save". From then on, press its name in that list to roll it, or the cross to delete it. The same name again replaces it |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
@@ -63,7 +63,7 @@ A roll goes through the files in this order:
 
 | File | What it's for |
 | --- | --- |
-| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), which look each die has, and reading what was saved |
+| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus, advantage and disadvantage), which look each die has, and reading what was saved |
 | `src/moment.ts` | The chime for a natural 20 and the sad thud for a natural 1 |
 | `src/history.ts` | The list of recent rolls |
 | `src/saved.ts` | The list of rolls saved under a name |
