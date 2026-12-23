@@ -53,6 +53,11 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
 /* What you grab a lying die by (no scrolling there). */
 .dice-grip { position: absolute; z-index: 2; border-radius: 50%; cursor: grab; touch-action: none; }
+/* Up close, the D20 that is out with advantage or disadvantage is dark, and says why once it's there. */
+.dice-out::after {
+  content: "Doesn\2019t count"; position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); padding: calc(4 * var(--px)) calc(10 * var(--px)); border-radius: calc(14 * var(--px)); white-space: nowrap;
+  background: rgba(12, 14, 26, .82); font-size: calc(13 * var(--px)); font-weight: 600; animation: hint .3s .5s both;
+}
 .dice-holding, .dice-holding * { cursor: grabbing !important; }
 
 /* "Tap to roll", under the dice that lie ready when the page opens (src/table.ts sets its height on the page). */
@@ -62,7 +67,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 }
 @media (min-width: 901px) { .dice-hint { font-size: calc(24 * var(--px)); color: #fff; } }
 @keyframes hint { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .dice-hint { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dice-hint, .dice-out::after { animation: none; } }
 
 /* ---- The card with the result and everything to choose from, at the bottom. */
 .dice-cards { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(24 * var(--px) + var(--safe-bottom)); padding: 0 calc(12 * var(--px)); display: flex; justify-content: center; pointer-events: none; }
@@ -95,7 +100,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-less b { min-width: calc(16 * var(--px)); height: calc(16 * var(--px)); border-radius: calc(8 * var(--px)); background: #e50914; color: #fff; font-size: calc(11 * var(--px)); line-height: calc(16 * var(--px)); text-align: center; }
 .dice-less:not(:disabled):hover b { font-size: 0; }
 .dice-less:not(:disabled):hover b::before { content: "\2212"; font-size: calc(13 * var(--px)); }
-/* What is done with the roll: a bonus, advantage, and (on a phone) shaking and gravity. */
+/* What is done with the roll: a bonus, advantage or disadvantage, and (on a phone) shaking and gravity. */
 .dice-extra { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); font-size: calc(12 * var(--px)); font-weight: 600; }
 .dice-extra > div { display: flex; align-items: center; border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-extra span b { display: inline-block; min-width: calc(24 * var(--px)); text-align: center; font-variant-numeric: tabular-nums; }
@@ -103,6 +108,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-extra > div button { width: calc(30 * var(--px)); font-size: calc(17 * var(--px)); line-height: 1; }
 .dice-choose .dice-switch { padding: 0 calc(10 * var(--px)); border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-choose .dice-switch[aria-pressed="true"] { background: #fff; color: #14101c; }
+.dice-extra .dice-edge button { width: auto; font-size: inherit; line-height: inherit; background: none; }
 .dice-extra button:disabled { opacity: .4; cursor: default; }
 .dice-choose .dice-go { display: block; margin: calc(8 * var(--px)) auto calc(6 * var(--px)); padding: calc(5 * var(--px)) calc(16 * var(--px)); border-radius: calc(6 * var(--px)); background: #e50914; color: #fff; font-size: calc(13 * var(--px)); font-weight: 700; }
 .dice-choose .dice-go:hover { background: #f6121d; }
@@ -202,11 +208,13 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 /* On a phone, upright or on its side, the looks are hidden until the button with the arrow is pressed: the dice get that room. */
 @media (max-width: 640px), (max-height: 620px) and (orientation: landscape) {
   .dice-do { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; max-width: 344px; margin: 8px auto 6px; }
+  .dice-edge span { display: none; } /* ("Adv" and "Dis" fit beside the bonus, so the card doesn't get higher) */
   .dice-choose .dice-go { margin: 0; }
   .dice-choose .dice-more { display: flex; align-items: center; gap: 6px; height: 28px; font-size: 12px; font-weight: 600; touch-action: manipulation; }
   .dice-more svg { width: 12px; height: 12px; transition: transform .2s; }
   .looks-open .dice-more svg { transform: rotate(180deg); }
   .dice-choose:not(.looks-open) .dice-looks { display: none; }
 }
+@media (max-width: 400px) { .dice-go span { display: none; } }
 @media (max-width: 640px) { .dice-said b { font-size: 34px; } .dice-said span { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { .dice-card, .dice-more svg { transition: none; } }

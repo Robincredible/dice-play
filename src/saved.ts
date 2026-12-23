@@ -1,5 +1,5 @@
 // The saved rolls: a button in the corner with the rolls somebody gave a name, such as "Sword attack". One press rolls
-// those dice with their bonus, and with advantage if it was on. Under the list, the dice that are chosen now can be saved.
+// those dice with their bonus, and with advantage or disadvantage if that was on. Under the list, the dice that are chosen now can be saved.
 // The list is closed until somebody asks for it. It's kept in this browser only. (What a saved roll looks like is in
 // diceset.ts; which dice are chosen and how they are thrown is up to table.ts.)
 import { cleanName, MOST_NAME, MOST_SAVED, readSaved, rollText, withSaved, type Choice, type SavedRoll } from './diceset.js';
@@ -12,7 +12,7 @@ const OPEN_KEY = 'polydice-goblin.saved-open';
 
 /** What the table has to do for the list. */
 export interface SavedActions {
-  /** The dice, bonus and advantage that are chosen now. */
+  /** The dice, bonus and advantage or disadvantage that are chosen now. */
   chosen(): Choice;
   /** Chooses these and rolls them; false when that can't be done now, because dice are still rolling. */
   roll(choice: Choice): boolean;
