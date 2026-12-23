@@ -29,10 +29,10 @@ export const KNOCKS = {
     gain: 0.586, tick: [0.15, 0.4], bright: [5000, 14000], pair: 1,
     bands: [[0, 8], [0.006, 5], [0.555, 3], [0.994, 2.2], [0.25, 2], [0, 1.5]],
   },
-  /** Lower and warmer: a wooden table. */
+  /** A thick, solid piece of wood: low, muted and short. Two dice click more softly here too. */
   wood: {
-    gain: 0.222, tick: [0.15, 0.6], bright: [4000, 12000], pair: 1,
-    bands: [[0.254, 16], [1.137, 11], [1.321, 7], [0.608, 5], [0.264, 3], [0.168, 1.5]],
+    gain: 0.177, tick: [0.1, 0.9], bright: [2200, 6000], pair: 0.55,
+    bands: [[0.501, 11], [1.418, 8], [1.117, 4.5], [0.638, 2.5], [0.094, 1.5], [0.031, 1]],
   },
   /** Thick and muted, like a heavy slab of stone: low, short and quiet. The bright click of two dice would stand out, so that is softer here. */
   stone: {
