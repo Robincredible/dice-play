@@ -10,6 +10,7 @@ import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
 import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
+import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -425,6 +426,19 @@ test('a saved scenery that does not exist becomes the default, and every scenery
     for (const kind of id === 'default' ? (['small'] as const) : (['small', 'wide', 'huge', 'tall'] as const)) {
       assert.ok(existsSync(new URL(`../site/${sceneryPicture(id, kind)}`, import.meta.url)), `${id}, ${kind}`);
     }
+  }
+});
+
+test('every sound of a hit starts at once, never gets too loud, and has died away at the end', () => {
+  const random = seeded(12);
+  for (const id of Object.keys(KNOCKS) as KnockId[]) for (const pair of [false, true]) for (let i = 0; i < 8; i++) {
+    const samples = makeTake(id, pair, random);
+    /** The loudest sample of a part of it, as loud as the hardest hit plays it. */
+    const loudest = (from: number, to?: number) => samples.subarray(from, to).reduce((most, x) => Math.max(most, Math.abs(x)), 0) * KNOCKS[id].gain;
+    const most = loudest(0);
+    assert.ok(most > 0.05 && most < 1, `${id}: ${most}`);
+    assert.ok(loudest(0, 900) > most / 3, `${id} starts late`);
+    assert.ok(loudest(-400) < most / 100, `${id} is cut off`);
   }
 });
 
