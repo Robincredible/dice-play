@@ -55,6 +55,31 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     expect(each[2]).toBe(1);
   });
 
+  await test.step('a screen reader gets one sentence, and not the whole card', async () => {
+    await expect(page.locator('.dice-spoken')).toHaveText(/^You rolled \d+\. D20 \d+, D6 \d, bonus \+1\.$/);
+    await expect(page.locator('.dice-cards')).not.toHaveAttribute('role', /./);
+  });
+
+  await test.step('add dice up to the most there can be, and take them away again with the minus', async () => {
+    const add = page.getByRole('button', { name: 'Add a D6' });
+    for (let i = 0; i < 4; i++) await add.click();
+    await expect(page.locator('.dice-why')).toHaveText('');
+    await add.click({ force: true }); // (it looks switched off, and says why nothing happens)
+    await expect(page.locator('.dice-why')).toHaveText('6 dice is the most');
+    for (let i = 5; i > 1; i--) await page.getByRole('button', { name: `One D6 less, now ${i}` }).click();
+    await expect(page.locator('[data-roll]')).toHaveAccessibleName('Roll D20 + D6 + 1');
+  });
+
+  await test.step('hold the plus of the bonus: it goes on until it is let go', async () => {
+    const bonus = page.locator('.dice-extra span b').first();
+    await page.getByRole('button', { name: 'Bonus 1 higher' }).click({ delay: 1500 });
+    const high = Number(await bonus.textContent());
+    expect(high).toBeGreaterThan(3);
+    await page.waitForTimeout(400);
+    expect(Number(await bonus.textContent())).toBe(high);
+    while (Number(await bonus.textContent()) > 1) await page.getByRole('button', { name: 'Bonus 1 lower' }).click();
+  });
+
   await test.step('roll with disadvantage: the lower D20 counts', async () => {
     await page.getByRole('button', { name: 'Advantage', exact: true }).click();
     await page.getByRole('button', { name: 'Disadvantage', exact: true }).click();
@@ -130,6 +155,7 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     for (const x of controls) await expect(x).toBeHidden();
     await expect(page.locator('.dice-said')).toBeVisible();
     for (const press of [again, page.locator('.dice-grip').first()]) {
+      await page.waitForTimeout(600); // (right after a roll a tap on a die does nothing)
       await press.click();
       await expect(page.locator('.dice-said')).toHaveCount(0);
       await result(page);

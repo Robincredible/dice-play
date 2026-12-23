@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
+import { momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
@@ -312,6 +312,17 @@ test('dice add up: a die with tens and a D10 make 1 to 100', () => {
   assert.equal(setText(['d6', 'd20', 'd6']), 'D20 + 2D6');
   assert.deepEqual(readSet('d6,d6,nope'), ['d6', 'd6']);
   assert.deepEqual([readSet(null), readSet('x')], [['d20'], ['d20']]);
+});
+
+test('a screen reader gets the result in a sentence', () => {
+  const plain = { bonus: 0, edge: null };
+  /** The sentence for these dice. */
+  const say = (dice: [DieType, number][], extras: Parameters<typeof score>[1] = plain) => resultText(score(dice.map(([type, number]) => ({ type, number })), extras), extras.edge);
+  assert.equal(say([['d20', 14]]), 'You rolled 14.');
+  assert.equal(say([['d10', 10]]), 'You rolled 10.', 'a 0 alone is ten');
+  assert.equal(say([['d20', 20]]), 'Natural 20.');
+  assert.equal(say([['d20', 1]], { bonus: 5, edge: null }), 'Natural 1, 6 in total. D20 1, bonus +5.');
+  assert.equal(say([['d20', 9], ['d20', 4], ['d6', 3]], { bonus: -2, edge: 'advantage' }), "With advantage you rolled 10. D20 9, D20 4 doesn't count, D6 3, bonus \u22122.");
 });
 
 test('a bonus is added, and only the higher D20 counts with advantage, the lower with disadvantage', () => {

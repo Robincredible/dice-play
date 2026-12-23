@@ -73,6 +73,15 @@ export function score(rolled: Rolled[], { bonus, edge }: Extras): Result {
   return { total: total(counts) + bonus, bonus, natural: alone?.type === 'd20' && (alone.number === 20 || alone.number === 1), dice };
 }
 
+/** A finished roll in one sentence or two, for a screen reader: "You rolled 14. D20 11, D6 3." A die that doesn't count says so. */
+export function resultText({ total, bonus, natural, dice }: Result, edge: Edge): string {
+  const out = dice.some((d) => d.out);
+  const first = natural ? `Natural ${dice.find((d) => !d.out)!.number}${bonus ? `, ${total} in total` : ''}` : `${out ? `With ${edge} you` : 'You'} rolled ${total}`;
+  const parts = dice.map((d) => `${DICE_TYPES.find((x) => x.type === d.type)!.name} ${sideText(d.type, d.number)}${d.out ? " doesn't count" : ''}`);
+  if (bonus) parts.push(`bonus ${signed(bonus)}`);
+  return parts.length > 1 ? `${first}. ${parts.join(', ')}.` : `${first}.`;
+}
+
 /** The moment a die of a finished roll gets: 'crit' for a D20 on 20, 'fumble' for one on 1, and none for the rest. One that doesn't count (`out`) never gets one, and what else was rolled makes no difference. */
 export const momentOf = (d: Result['dice'][number]): 'crit' | 'fumble' | null => (d.out || d.type !== 'd20' ? null : d.number === 20 ? 'crit' : d.number === 1 ? 'fumble' : null);
 
