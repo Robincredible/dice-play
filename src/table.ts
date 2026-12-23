@@ -464,9 +464,9 @@ export function makeTable(el: HTMLElement): Table {
       const [bonus, edge] = [myBonus(), myEdge()];
       const go = box.querySelector<HTMLElement>('[data-roll]')!;
       const text = `Roll ${rollText(myChoice())}`;
-      // (On a narrow phone the end of the word is hidden, so the button stays on one line with "Looks".)
+      // (On a narrow phone the end of the word is hidden, so the button stays on one line with "Looks". While the controls are hidden it only says "Roll", to stay small with many dice.)
       const cut = edge ? text.length - edge.length + 3 : text.length;
-      go.innerHTML = `${text.slice(0, cut)}<span>${text.slice(cut)}</span>`;
+      go.innerHTML = `Roll<span class="dice-what">${text.slice(4, cut)}<span>${text.slice(cut)}</span></span>`;
       go.setAttribute('aria-label', text);
       saved.show();
       box.querySelector('.dice-extra b')!.textContent = signed(bonus);

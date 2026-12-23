@@ -123,15 +123,19 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     await expect(list.locator('li')).toHaveCount(1);
   });
 
-  await test.step('hide the controls, roll by tapping the die, and bring them back', async () => {
-    const controls = [page.getByRole('button', { name: 'Recent rolls' }), page.getByRole('button', { name: 'Saved rolls' }), page.getByRole('button', { name: 'Scenery' }), page.locator('.dice-choose')];
+  await test.step('hide the controls, roll with the button that stays and by tapping the die, and bring them back', async () => {
+    const controls = [page.getByRole('button', { name: 'Recent rolls' }), page.getByRole('button', { name: 'Saved rolls' }), page.getByRole('button', { name: 'Scenery' }), page.locator('.dice-set'), page.locator('.dice-extra'), page.locator('.dice-looks')];
+    const again = page.locator('.dice-card').getByRole('button', { name: /^Roll / });
     await page.getByRole('button', { name: 'Hide the controls' }).click();
     for (const x of controls) await expect(x).toBeHidden();
     await expect(page.locator('.dice-said')).toBeVisible();
-    await page.locator('.dice-grip').first().click();
-    await expect(page.locator('.dice-said')).toHaveCount(0);
-    await result(page);
-    await expect(page.locator('.dice-choose')).toBeHidden();
+    for (const press of [again, page.locator('.dice-grip').first()]) {
+      await press.click();
+      await expect(page.locator('.dice-said')).toHaveCount(0);
+      await result(page);
+    }
+    await expect(again).toBeVisible();
+    for (const x of controls) await expect(x).toBeHidden();
     await page.reload(); // (it's remembered)
     await page.getByRole('button', { name: 'Tap to roll' }).waitFor();
     await expect(controls[0]!).toBeHidden();
