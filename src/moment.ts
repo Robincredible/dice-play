@@ -28,10 +28,10 @@ const NOTES: Record<'crit' | 'fumble', Note[]> = {
   ],
 };
 
-/** Plans the notes of a moment on the sound clock. Gives a function that stops them (quickly but not at once, which would click). */
-export function playMoment(c: AudioContext, moment: 'crit' | 'fumble'): () => void {
+/** Plans the notes of a moment on the sound clock, and sends them to `out`. Gives a function that stops them (quickly but not at once, which would click). */
+export function playMoment(c: AudioContext, out: AudioNode, moment: 'crit' | 'fumble'): () => void {
   const master = c.createGain();
-  master.connect(c.destination);
+  master.connect(out);
   for (const n of NOTES[moment]) {
     const at = c.currentTime + WAIT + n.at;
     const volume = c.createGain();
