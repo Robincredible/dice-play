@@ -1,5 +1,5 @@
 // The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result (also with disadvantage), and
-// changes the look and the scenery, saves a roll and hides the controls. The rules of the dice are tested in dice.test.ts; this is only about the page.
+// changes the look, the shape of the page and the scenery, saves a roll and hides the controls. The rules of the dice are tested in dice.test.ts; this is only about the page.
 // It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -79,6 +79,15 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     expect(before.equals(await picture(page, 'nothing')), 'no dice are drawn').toBe(false);
     await looks.getByRole('button', { name: 'Ember', exact: true }).click();
     expect(before.equals(await picture(page, 'dice')), 'the dice still look the same').toBe(false);
+  });
+
+  await test.step('the table gets another shape without a resize event, as on a turning phone: the dice are drawn for it, not stretched', async () => {
+    /** How many times wider the picture of the dice is for its height than the table. */
+    const stretched = () => page.locator('.dice-canvas').evaluate((c: HTMLCanvasElement) => c.width / c.height / (c.clientWidth / c.clientHeight));
+    for (const width of ['50%', '']) {
+      await page.locator('#table').evaluate((table, width) => { table.style.width = width; }, width);
+      await expect.poll(stretched).toBeCloseTo(1, 1);
+    }
   });
 
   await test.step('change the scenery', async () => {
