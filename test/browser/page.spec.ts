@@ -1,5 +1,5 @@
 // The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result, and
-// changes the look and the scenery. The rules of the dice are tested in dice.test.ts; this is only about the page.
+// changes the look and the scenery, and saves a roll. The rules of the dice are tested in dice.test.ts; this is only about the page.
 // It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -29,7 +29,7 @@ async function picture(page: Page, what: 'dice' | 'nothing') {
   return last;
 }
 
-test('a visitor can roll the dice, and change their look and the scenery', async ({ page, isMobile }) => {
+test('a visitor can roll the dice, change their look and the scenery, and save a roll', async ({ page, isMobile }) => {
   // Everything the browser complains about: errors in the code, and files that don't load.
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(String(e)));
@@ -73,6 +73,30 @@ test('a visitor can roll the dice, and change their look and the scenery', async
     await page.getByRole('button', { name: 'Forest' }).click();
     await expect(page.locator('.room img')).toHaveAttribute('src', 'scenery/forest-wide.webp');
     await expect(page.getByRole('button', { name: 'Forest' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  await test.step('save D20 + D6 + 1 under a name, roll it with one press, and delete it', async () => {
+    const list = page.locator('.dice-saved');
+    await page.getByRole('button', { name: 'Saved rolls' }).click();
+    // (A name with HTML in it has to show up as it was typed. Its D and space must not roll the dice.)
+    await list.getByRole('textbox').pressSequentially('Dread <b>axe</b>');
+    await list.getByRole('button', { name: 'Save D20 + D6 + 1' }).click();
+    await expect(list.locator('li b')).toHaveText('Dread <b>axe</b>');
+    await page.reload();
+    await page.getByRole('button', { name: 'Tap to roll' }).waitFor();
+    if (isMobile) await page.getByRole('button', { name: 'Saved rolls' }).click(); // (a computer keeps the list open)
+    await list.getByRole('button', { name: 'Roll Dread' }).click();
+    const { total, each } = await result(page);
+    expect(each).toHaveLength(3);
+    expect(each[0]! + each[1]! + 1).toBe(total);
+    if (isMobile) {
+      await expect(list.getByRole('list')).toBeHidden(); // (the dice get the room)
+      await page.getByRole('button', { name: 'Saved rolls' }).click();
+    }
+    await list.getByRole('button', { name: 'Delete Dread' }).click();
+    await expect(list.locator('li')).toHaveCount(0);
+    await list.getByRole('button', { name: 'Undo' }).click();
+    await expect(list.locator('li')).toHaveCount(1);
   });
 
   expect(problems).toEqual([]);
