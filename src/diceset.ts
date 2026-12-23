@@ -73,6 +73,9 @@ export function score(rolled: Rolled[], { bonus, edge }: Extras): Result {
   return { total: total(counts) + bonus, bonus, natural: alone?.type === 'd20' && (alone.number === 20 || alone.number === 1), dice };
 }
 
+/** The moment a die of a finished roll gets: 'crit' for a D20 on 20, 'fumble' for one on 1, and none for the rest. One that doesn't count (`out`) never gets one, and what else was rolled makes no difference. */
+export const momentOf = (d: Result['dice'][number]): 'crit' | 'fumble' | null => (d.out || d.type !== 'd20' ? null : d.number === 20 ? 'crit' : d.number === 1 ? 'fumble' : null);
+
 /** Whether these dice can be rolled with advantage or disadvantage: there is exactly one D20, and room for a second one. */
 export const canHaveAdvantage = (set: DieType[]) => set.filter((t) => t === 'd20').length === 1 && set.length < MOST_DICE;
 

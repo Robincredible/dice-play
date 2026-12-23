@@ -3,6 +3,7 @@
 // Browsers put sound to sleep when you go to another tab or app, and Safari doesn't always wake it up again by
 // itself. So this file also does that: when you come back, and else at the next touch, click or key press.
 import { playHit, prepareKnock, type KnockId } from './knock.ts';
+import { playMoment } from './moment.ts';
 import type { Impact } from './physics.js';
 
 /** The hits of the next so many seconds are made ready, and that is looked at again every so many milliseconds. */
@@ -21,6 +22,8 @@ export interface DiceSound {
   use(id: KnockId): void;
   /** Works out a bit of the chosen sound ahead of the next roll. Gives false when all of it is ready. */
   prepare(): boolean;
+  /** Plays the chime for a 20 or the thud for a 1 (moment.ts), if sound is allowed right now. Gives a function that stops it. */
+  moment(which: 'crit' | 'fumble'): () => void;
 }
 
 /** Makes the dice sounds (nothing is opened until the first roll). */
@@ -128,5 +131,7 @@ export function makeDiceSound(): DiceSound {
     /** Changes the sound (hits that were made ready already, half a second at most, keep the old one). */
     use(id) { knock = id; },
     prepare: () => prepareKnock(knock),
+    /** (With the sound device asleep the notes would wait, and play at some later roll: then there are none.) */
+    moment: (which) => (out && ctx?.state === 'running' ? playMoment(ctx, out, which) : () => {}),
   };
 }

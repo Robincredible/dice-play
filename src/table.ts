@@ -6,7 +6,7 @@
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Roll, type Vec3 } from './physics.js';
-import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, moveLooks, readBonus, readEdge, readLooks, readSet, rollText, score, sideText, signed, thrownSet, type Choice, type Edge } from './diceset.js';
+import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, rollText, score, sideText, signed, thrownSet, type Choice, type Edge } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { eachDie, makeHistory } from './history.js';
 import { growth } from './pixels.js';
@@ -54,8 +54,8 @@ export interface Table {
   sound(id: KnockId): void;
 }
 
-/** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), whether it doesn't count (the lower D20 with advantage, the higher one with disadvantage), its look, and its place among the chosen dice (-1: it isn't chosen any more, it only still lies there). */
-interface Die { type: DieType; design: DieDesign; place: number; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean }
+/** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), whether it doesn't count (the lower D20 with advantage, the higher one with disadvantage), its look, its place among the chosen dice (-1: it isn't chosen any more, it only still lies there), whether its number was on a card already, and whether it glows (a D20 that just came up 20). */
+interface Die { type: DieType; design: DieDesign; place: number; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean; told?: boolean; glows?: boolean }
 /** How a die is held up close to show its number. */
 interface Pose { position: Vec3; rotation: Quat; spot: Spot }
 /** The dice on the table: whether all of them have stopped, whether they were rolled (not when they were only laid there), their card, how close they are, and the dice in the order the card names them. */
@@ -360,7 +360,11 @@ export function makeTable(el: HTMLElement): Table {
     const dice = [...t.dice].sort((a, b) => order.indexOf(b.type) - order.indexOf(a.type));
     const edge = myEdge();
     const result = score(dice.map((d) => ({ type: d.type, number: d.roll.number })), { bonus: myBonus(), edge });
-    dice.forEach((d, i) => { d.out = result.dice[i]!.out; });
+    // A D20 on 20 glows with a chime, one on 1 gets a sad thud. (Not again when only another die was thrown. With both, the chime wins.)
+    const moments = dice.map((d, i) => (d.told ? null : momentOf(result.dice[i]!)));
+    dice.forEach((d, i) => Object.assign(d, { out: result.dice[i]!.out, told: true, glows: moments[i] === 'crit' }));
+    const moment = moments.includes('crit') ? 'crit' : moments.includes('fumble') ? 'fumble' : null;
+    if (moment) hush = sound.moment(moment);
     t.named = dice;
     past.add(result);
     const { natural, bonus } = result;
@@ -632,7 +636,7 @@ export function makeTable(el: HTMLElement): Table {
       const die = tumble.dice[i]!;
       const rests = die.rests();
       d.grip?.remove();
-      Object.assign(d, { grip: null, close: undefined, roll: liveRoll(die, rests), from: 0, start: now, lit: rests });
+      Object.assign(d, { grip: null, close: undefined, roll: liveRoll(die, rests), from: 0, start: now, lit: rests, told: false });
       live!.dice.set(d, die);
     });
     animate();
@@ -719,13 +723,14 @@ export function makeTable(el: HTMLElement): Table {
 
   // ---- Grabbing
 
-  /** Puts the grip where the die is seen, or will be once it's close. Up close, one that doesn't count also says so (in styles.css). */
+  /** Puts the grip where the die is seen, or will be once it's close. Up close, one that doesn't count also says so (in styles.css). The glow of a 20 is part of the grip too, so that goes wherever the grip goes. */
   function fitGrip(t: Throw, d: Die) {
     if (!d.grip || !ready) return;
     const close = d.close && t.zoom?.to ? d.close : null;
     const { x, y, size } = close ? ready.onScreen(close.position, close.spot) : seenAt(d);
     d.grip.classList.toggle('dice-out', Boolean(close && d.out));
     d.grip.style.cssText = `left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px`;
+    d.grip.classList.toggle('crit', Boolean(t.landed && d.glows));
   }
 
   /**

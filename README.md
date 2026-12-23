@@ -10,6 +10,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
 - **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
+- **Natural 20s and 1s get their moment:** a D20 that lands on 20 glows and chimes, one on 1 gets a sad little thud. (Not the D20 that is left out with advantage or disadvantage.)
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
@@ -58,11 +59,12 @@ A roll goes through the files in this order:
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
    With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. Nothing but gravity, the table and the other dice moves them. It's fair because dice that were held up close first fall down turning at random, before any tilt can work on them.
 4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
-5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a dry click with a few little bounces, or wood, stone or earth to fit the scenery. There are no sound files. The recipes were tuned by measuring recordings of real dice. `src/sound.ts` also wakes the sound up when you come back from another tab or app, because Safari doesn't always do that by itself.
+5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a dry click with a few little bounces, or wood, stone or earth to fit the scenery. A D20 that came up 20 or 1 has its own sound, from `src/moment.ts`. There are no sound files. The recipes were tuned by measuring recordings of real dice. `src/sound.ts` also wakes the sound up when you come back from another tab or app, because Safari doesn't always do that by itself.
 
 | File | What it's for |
 | --- | --- |
 | `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus, advantage and disadvantage), which look each die has, and reading what was saved |
+| `src/moment.ts` | The chime for a natural 20 and the sad thud for a natural 1 |
 | `src/history.ts` | The list of recent rolls |
 | `src/saved.ts` | The list of rolls saved under a name |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |

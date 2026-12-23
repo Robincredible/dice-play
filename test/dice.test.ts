@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
+import { momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
@@ -333,6 +333,13 @@ test('a bonus is added, and only the higher D20 counts with advantage, the lower
   const natural = (edge: Edge, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, edge }).natural;
   assert.deepEqual([natural(null, 5, 20), natural('advantage', 0, 20, 3), natural('advantage', 0, 1, 1), natural('disadvantage', 0, 1, 20)], [true, true, true, true]);
   assert.deepEqual([natural(null, 1, 19), natural('advantage', 0, 1, 3), natural('disadvantage', 0, 20, 3), natural(null, 0, 20, 20)], [false, false, false, false]);
+  // The chime and the thud also come with other dice on the table, but never for a D20 that doesn't count.
+  /** The moments of these dice. */
+  const moments = (edge: Edge, ...dice: [DieType, number][]) => score(dice.map(([type, number]) => ({ type, number })), { bonus: 3, edge }).dice.map(momentOf);
+  assert.deepEqual(moments(null, ['d20', 20], ['d20', 1], ['d20', 19], ['d12', 1]), ['crit', 'fumble', null, null]);
+  assert.deepEqual(moments('advantage', ['d20', 1], ['d20', 20]), [null, 'crit']);
+  assert.deepEqual(moments('advantage', ['d20', 1], ['d20', 1]), ['fumble', null]);
+  assert.deepEqual(moments('disadvantage', ['d20', 1], ['d20', 20]), ['fumble', null]);
 });
 
 test('advantage and disadvantage throw a second D20 when there is one, and never more than six dice', () => {
