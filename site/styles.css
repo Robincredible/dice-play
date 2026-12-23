@@ -85,6 +85,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   background: rgba(12, 14, 26, .82); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 calc(8 * var(--px)) calc(30 * var(--px)) rgba(0, 0, 0, .5);
 }
 .dice-card.on { opacity: 1; transform: none; }
+/* The name of a saved roll, over its result. */
+.dice-name { max-width: calc(300 * var(--px)); margin: calc(2 * var(--px)) auto 0; text-align: center; white-space: normal; overflow-wrap: anywhere; font-size: calc(15 * var(--px)); font-weight: 600; }
 .dice-said { display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--px)); }
 .dice-said b { font: 900 calc(44 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; color: var(--ink, #ffd27a); }
 .dice-said span { font-size: calc(17 * var(--px)); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
@@ -165,12 +167,16 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-past li { display: flex; align-items: center; gap: calc(12 * var(--px)); padding: calc(5 * var(--px)) 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
 .dice-past li > b { flex: none; min-width: calc(38 * var(--px)); text-align: center; font: 900 calc(24 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; }
 .dice-past li > div { display: flex; flex-wrap: wrap; gap: 0 calc(10 * var(--px)); opacity: .85; }
+.dice-past strong { flex: 1 0 100%; overflow-wrap: anywhere; font-weight: 600; }
 .dice-past s { opacity: .6; }
 .dice-past .crit > b { color: #ffc861; }
 .dice-past .fumble > b { color: #ff6b6b; }
-.dice-past p { margin: calc(2 * var(--px)) 0; }
+.dice-past p { display: inline; margin: 0; }
 /* ---- The saved rolls (src/saved.ts): each one is a button that rolls it, with a cross beside it to delete it. */
-.dice-saved ul { margin: 0 0 calc(8 * var(--px)); padding: 0; list-style: none; }
+/* (Only the list scrolls, so what is needed to save another one stays in view.) */
+.dice-saved > div { display: flex; flex-direction: column; }
+.dice-saved > div > * { flex: none; }
+.dice-saved ul { flex: 0 1 auto; min-height: calc(96 * var(--px)); margin: 0 0 calc(8 * var(--px)); padding: 0; overflow-y: auto; list-style: none; }
 .dice-saved li { display: flex; align-items: stretch; margin-bottom: calc(6 * var(--px)); border-radius: calc(8 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-saved li button { border: 0; border-radius: inherit; background: none; cursor: pointer; touch-action: manipulation; }
 .dice-saved li button:hover { background: rgba(255, 255, 255, .13); }
@@ -180,7 +186,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-saved [data-gone] { flex: none; width: calc(38 * var(--px)); font-size: calc(18 * var(--px)); opacity: .7; }
 .dice-saved [data-gone]:hover { opacity: 1; }
 .dice-saved p { display: inline; margin: 0; overflow-wrap: anywhere; }
-.dice-saved .dice-saved-undo { margin-left: calc(4 * var(--px)); padding: calc(4 * var(--px)); border: 0; background: none; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.dice-saved .dice-saved-undo, .dice-past .dice-past-undo { margin-left: calc(4 * var(--px)); padding: calc(4 * var(--px)); border: 0; background: none; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .dice-saved form { display: grid; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); }
 /* (Text can be selected here, or Safari wouldn't let anybody type. And an iPhone zooms in on letters smaller than 16px.) */
 .dice-saved input { width: 100%; padding: calc(7 * var(--px)) calc(10 * var(--px)); border: 1px solid rgba(255, 255, 255, .3); border-radius: calc(6 * var(--px)); background: rgba(0, 0, 0, .3); color: inherit; font: inherit; font-size: calc(16 * var(--px)); -webkit-user-select: text; user-select: text; }
@@ -211,6 +217,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .bare .dice-corner, .bare .scenery, .bare .dice-choose > :not(.dice-do), .bare .dice-choose .dice-more, .bare .dice-what { display: none; }
 /* (The button to roll only says "Roll" there, and is a bit bigger: it's the one people keep pressing.) */
 .bare .dice-choose .dice-go { padding: calc(8 * var(--px)) calc(28 * var(--px)); font-size: calc(15 * var(--px)); }
+/* (On a wide page they stand on one row, above the card with the result. src/scenery.ts has the same width.) */
+@media (min-width: 1240px) and (min-height: 621px) { .scenery > div { grid-template-columns: repeat(8, calc(96 * var(--px))); } }
 @media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
 /* On a phone on its side the card is as high as the screen, so while it's there the button stands beside the two in the other corner. Those get
    shorter names, so all three fit next to the card. */

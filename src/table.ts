@@ -6,7 +6,7 @@
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, hiding the controls in hide.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Impact, type Roll, type Vec3 } from './physics.js';
-import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, resultText, rollText, score, sideText, signed, thrownSet, type Choice, type Edge } from './diceset.js';
+import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, resultText, rollText, score, sideText, signed, thrownSet, type Choice, type Edge, type SavedRoll } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { makeHide } from './hide.js';
 import { eachDie, makeHistory } from './history.js';
@@ -70,8 +70,8 @@ export interface Table {
 interface Die { type: DieType; design: DieDesign; place: number; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean; told?: boolean; glows?: boolean }
 /** How a die is held up close to show its number. */
 interface Pose { position: Vec3; rotation: Quat; spot: Spot }
-/** The dice on the table: whether all of them have stopped, whether they were rolled (not when they were only laid there), their card, how close they are, and the dice in the order the card names them. */
-interface Throw { dice: Die[]; named?: Die[]; landed: boolean; rolled: boolean; card: HTMLElement | null; zoom?: Zoom }
+/** The dice on the table: whether all of them have stopped, whether they were rolled (not when they were only laid there), their card, how close they are, the dice in the order the card names them, and (until the result is there) the name of the saved roll it is. */
+interface Throw { name?: string; dice: Die[]; named?: Die[]; landed: boolean; rolled: boolean; card: HTMLElement | null; zoom?: Zoom }
 /** Coming close (`to` 1) or going back to the table (0): how close it was at the start, and when that was. */
 interface Zoom { from: number; to: 0 | 1; start: number }
 /** The die in somebody's hand: where it is and how it turns, where the pointer is (-1 to 1), and where that was lately. */
@@ -140,6 +140,7 @@ export function makeTable(el: HTMLElement): Table {
   let live: Live | null = null; // only while dice follow the phone
   let hint: HTMLElement | null = null; // "Tap to roll", until the first roll
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
+  let atKeys = false; // the button for this roll was pressed with a key, so the next one gets the focus
   let landedAt = -TOO_SOON; // when the last roll was finished
   let picked = -1; // which of the chosen dice the next look is for (-1: all of them)
   let frame = 0;
@@ -443,6 +444,9 @@ export function makeTable(el: HTMLElement): Table {
     const moment = moments.includes('crit') ? 'crit' : moments.includes('fumble') ? 'fumble' : null;
     if (moment) hush = sound.moment(moment);
     t.named = dice;
+    // (Only this one result gets the name of a saved roll. A next one with the same dice can be for something else.)
+    if (t.name) result.name = t.name;
+    delete t.name;
     past.add(result);
     const { natural, bonus } = result;
     const top = result.dice.find((d) => !d.out)!.number; // (of a natural 20 or 1: which of the two)
@@ -456,7 +460,15 @@ export function makeTable(el: HTMLElement): Table {
     const why = !result.dice.some((d) => d.out) ? 'You rolled' : edge === 'advantage' ? 'Advantage' : 'Disadvantage';
     const said = natural ? (bonus ? `Natural ${top}` : 'Natural') : why;
     const card = makeCard(`<div class="dice-said"><span>${said}</span><b>${result.total}</b></div>${each}`, t);
+    if (result.name) {
+      const name = document.createElement('p');
+      name.className = 'dice-name';
+      name.textContent = result.name; // (somebody typed it, so it goes in as plain text)
+      card.prepend(name);
+    }
     spoken.textContent = resultText(result, edge);
+    if (atKeys && document.activeElement === document.body) card.querySelector<HTMLElement>('[data-roll]')!.focus();
+    atKeys = false;
     if (natural) card.classList.add(top === 20 ? 'crit' : 'fumble');
     holdUp(t);
     zoomTo(t, 1);
@@ -682,6 +694,8 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Takes the dice off the table, with their card and what they are grabbed by. */
   function clear() {
+    const here = document.activeElement;
+    atKeys = Boolean(here && (here === hint || thrown?.card?.contains(here)) && here.matches(':focus-visible'));
     dropHint();
     spoken.textContent = '';
     thrown?.card?.remove();
@@ -690,8 +704,8 @@ export function makeTable(el: HTMLElement): Table {
     live = null;
   }
 
-  /** Throws the chosen dice in their looks, unless dice are still rolling. (Ones that only follow the tilted phone don't have to stop first.) `next` is a saved roll to choose first. Says whether it could. */
-  function roll(next?: Choice): boolean {
+  /** Throws the chosen dice in their looks, unless dice are still rolling. (Ones that only follow the tilted phone don't have to stop first.) `next` is a saved roll to choose first, which gives the result its name. Says whether it could. */
+  function roll(next?: SavedRoll): boolean {
     if (busy && (!live || hand)) return false;
     busy = true;
     live = null;
@@ -700,7 +714,7 @@ export function makeTable(el: HTMLElement): Table {
   }
 
   /** Works the whole roll out, then plays it back: the picture by the clock, and the sounds planned ahead. */
-  async function throwDice(next?: Choice) {
+  async function throwDice(next?: SavedRoll) {
     const [v, loud] = await Promise.all([getView(), sound.unlock()]);
     if (hand) return; // (a die was grabbed in that short moment: letting go of it is the roll)
     v?.resize();
@@ -720,7 +734,7 @@ export function makeTable(el: HTMLElement): Table {
     const start = performance.now();
     // (Without motion they start at the end: the dice lying there.)
     const dice = rolls.map((roll, i): Die => ({ type: types[i]!, design: designById(looks[i]), place: i, roll, from: calm ? roll.seconds : from, start, grip: null }));
-    thrown = { dice, landed: false, rolled: true, card: null };
+    thrown = { dice, landed: false, rolled: true, card: null, name: next?.name };
     if (loud && !calm) playSounds(rolls, from);
     animate();
   }
