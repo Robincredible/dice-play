@@ -11,6 +11,8 @@ import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
 import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
+import { FLARE, makeFlare } from '../src/flare.ts';
+import { hasFire, hasWater, isFire, isWater } from '../src/spots.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -509,6 +511,46 @@ test('a hit on soil starts softly and only gets softer after that, so nothing in
     return first / all;
   };
   assert.ok(early('soil') < early('stone') / 3, 'it starts with a knock');
+});
+
+test('there is water in the stream, the pond and the well, and fire in the hearth, also when part of the picture is cut off', () => {
+  // The places are parts of the drawing, seen on a page of its own shape, on a wider one and on a phone.
+  const wide: [w: number, h: number] = [1600, 1000];
+  assert.ok(isWater('forest', 0.265 * 1600, 0.25 * 1000, ...wide), 'the stream');
+  assert.ok(isWater('forest', 0.68 * 1600, 0.27 * 1000, ...wide), 'the pond');
+  assert.ok(!isWater('forest', 0.255 * 1600, 0.4 * 1000, ...wide), 'the bridge is dry');
+  assert.ok(!isWater('forest', 800, 500, ...wide), 'so is the grass');
+  assert.ok(isWater('town', 0.33 * 1600, 0.56 * 1000, ...wide), 'the well');
+  assert.ok(isWater('forest', 0.68 * 1600, 0.27 * 1000 - 200, 1600, 600), 'the pond, with 200 pixels cut off at the top');
+  assert.ok(isWater('forest', 0.24 * 400, 0.5 * 800, 400, 800), 'the pond on a phone');
+  assert.ok(!isWater('forest', 0.68 * 400, 0.27 * 800, 400, 800), 'which is somewhere else than on a computer');
+  assert.ok(isFire('tavern', 800, 500, ...wide) && isFire('dungeon', 0.2 * 1600, 0.3 * 1000, ...wide) && isFire('town', 200, 0.45 * 800, 400, 800));
+  assert.ok(!isFire('tavern', 1000, 500, ...wide) && !isFire('forest', 800, 500, ...wide));
+  assert.deepEqual(SCENERIES.filter((s) => hasWater(s.id)).map((s) => s.id), ['forest', 'town']);
+  assert.deepEqual(SCENERIES.filter((s) => hasFire(s.id)).map((s) => s.id), ['town', 'dungeon', 'tavern']);
+});
+
+test('only a hit on the table says where it is, and that is where the die was', () => {
+  const rolls = rollDice(['d20', 'd20', 'd20'], 20, PHONE, seeded(15));
+  const hits = rolls.flatMap((r) => r.impacts.map((h) => ({ ...h, at: r.at(h.t).position })));
+  assert.ok(hits.some((h) => h.z !== undefined));
+  for (const h of hits) {
+    if (h.dice) assert.equal(h.z, undefined);
+    if (h.z !== undefined) assert.ok(Math.hypot(h.x - h.at[0], h.z - h.at[2]) < 0.5, `${h.x}, ${h.z} instead of ${h.at[0]}, ${h.at[2]}`);
+  }
+});
+
+test('water and fire start softly, end in silence and never get too loud', () => {
+  const random = seeded(16);
+  for (const [name, make, gain] of [['water', () => makeTake('water', false, random), KNOCKS.water.gain], ['fire', () => makeFlare(random), FLARE.gain]] as const) {
+    for (let n = 0; n < 20; n++) {
+      const samples = make();
+      const loudest = samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+      assert.ok(loudest * gain < 0.9, `${name} is too loud: ${loudest * gain}`);
+      assert.ok(Math.abs(samples[0]!) < loudest / 20, `${name} starts with a click`);
+      assert.ok(samples.subarray(-100).every((x) => Math.abs(x) < loudest / 20), `${name} is cut off`);
+    }
+  }
 });
 
 test('the dice to choose from are the ones there are', () => {

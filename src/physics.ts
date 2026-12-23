@@ -281,8 +281,8 @@ export function topSide(shape: Shape, q: Quat): Side {
 
 // ---------------------------------------------------------------- the throw
 
-/** One hit: when (seconds), how hard (0 to 1), where (x), and whether it was against another die instead of the table. */
-export interface Impact { t: number; force: number; x: number; dice: boolean }
+/** One hit: when (seconds), how hard (0 to 1), where, and whether it was against another die instead of the table. `z` is only there when the die really came down on the table, and not for a hit against another die or the edge of the picture. */
+export interface Impact { t: number; force: number; x: number; z?: number; dice: boolean }
 /** How a die moves at one moment: where it is, how fast it moves and spins, and how it's turned. */
 export interface Motion { position: Vec3; velocity: Vec3; spin: Vec3; rotation: Quat }
 /** A finished roll: what came up, how long it took, where the die was all along, and its hits. */
@@ -576,7 +576,7 @@ export function stepAll(bodies: Body[], all: Pair[], walls: Wall[], now: number)
       shove(b, rb, back, -rub);
     }
   }
-  for (const [b, hit] of hits) if (hit > 1.1) b.impacts.push({ t: now, force: Math.min(1, hit / 16), x: b.pos[0], dice: false });
+  for (const [b, hit] of hits) if (hit > 1.1) b.impacts.push({ t: now, force: Math.min(1, hit / 16), x: b.pos[0], z: b.pos[2], dice: false });
   for (const { a, push, part, b } of pairs) if (part && push > 0.4) (a.moved ? a : b).impacts.push({ t: now, force: Math.min(1, push / 9), x: a.pos[0], dice: true });
 
   // Dice don't stop leaning or lying on each other: they get slippery then, and slide apart, harder the longer it takes.
@@ -682,7 +682,7 @@ function finish(b: Body, middle: Vec3 = [0, 0, 0], swap: Quat = [0, 0, 0, 1], tu
     seconds: last / RATE,
     touches: b.touches,
     moved: b.moved,
-    impacts: b.impacts.map((h) => ({ ...h, x: h.x - middle[0] })),
+    impacts: b.impacts.map((h) => ({ ...h, x: h.x - middle[0], ...(h.z === undefined ? {} : { z: h.z - middle[2] }) })),
     /** Reads the recording, blending between the two nearest moments. */
     at(t) {
       const f = Math.max(0, Math.min(last, t * RATE));
