@@ -20,11 +20,18 @@ export const MOST_BONUS = 20;
 
 /** How many recent rolls are kept. */
 export const MOST_PAST = 20;
+/** How many rolls can be saved under a name, and how long such a name can be. */
+export const MOST_SAVED = 20;
+export const MOST_NAME = 30;
 
 /** One die of a finished roll. D10s go from 1 to 10, where 10 is the side with 0 (or 00). */
 export interface Rolled { type: DieType; number: number }
 /** What is done with the numbers: a bonus is added, and with advantage only the highest D20 counts. */
 export interface Extras { bonus: number; advantage: boolean }
+/** Everything that is chosen for a roll: the dice, and what is done with their numbers. */
+export interface Choice extends Extras { dice: DieType[] }
+/** A choice somebody saved under a name. */
+export interface SavedRoll extends Choice { name: string }
 /** A finished roll: what it adds up to, the bonus in that, whether a D20 that counts alone shows 20 or 1, and every die (`out`: it doesn't count). */
 export interface Result { total: number; bonus: number; natural: boolean; dice: (Rolled & { out: boolean })[] }
 
@@ -89,6 +96,9 @@ export function setText(set: DieType[]): string {
   }).filter(Boolean).join(' + ');
 }
 
+/** A whole choice in words: "D20 + 2D6 + 5 with advantage". */
+export const rollText = ({ dice, bonus, advantage }: Choice) => `${setText(dice)}${bonus ? ` ${bonus > 0 ? '+' : '\u2212'} ${Math.abs(bonus)}` : ''}${advantage ? ' with advantage' : ''}`;
+
 /** Reads a saved choice ("d20,d6,d6"); a single D20 when there is none or it makes no sense. */
 export function readSet(saved: string | null): DieType[] {
   const set = (saved || '').split(',').filter((t): t is DieType => DICE_TYPES.some((d) => d.type === t)).slice(0, MOST_DICE);
@@ -123,3 +133,38 @@ export function readPast(saved: string | null): Result[] {
 
 /** The recent rolls with one more roll in front; the oldest goes when it gets too long. */
 export const withRoll = (past: Result[], result: Result): Result[] => [result, ...past].slice(0, MOST_PAST);
+
+/** A typed name without spaces around it, line breaks or other signs that can't be seen, and not too long. */
+export const cleanName = (typed: string) => [...typed.replace(/[\s\p{Cc}]+/gu, ' ').trim()].slice(0, MOST_NAME).join('').trim();
+
+/**
+ * Reads the rolls saved under a name. Everything is checked, just like the recent rolls, and one that makes no sense is
+ * left out. Something new to choose for a roll (a field in Extras) has to be read here too; TypeScript says so.
+ */
+export function readSaved(saved: string | null): SavedRoll[] {
+  let list: unknown;
+  try { list = JSON.parse(saved || '[]'); } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  return (list as (Partial<SavedRoll> | null)[]).flatMap((r): SavedRoll[] => {
+    const name = typeof r?.name === 'string' ? cleanName(r.name) : '';
+    const dice = r?.dice;
+    if (!name || !Array.isArray(dice) || !dice.length || dice.length > MOST_DICE || !dice.every((t) => DICE_TYPES.some((d) => d.type === t))) return [];
+    return [{ name, dice, bonus: readBonus(String(r!.bonus)), advantage: r!.advantage === true && canHaveAdvantage(dice) }];
+  }).slice(0, MOST_SAVED);
+}
+
+/** The saved rolls with this one added at the end, or in the place of the one with the same name. When there is no room for one more, nothing changes. */
+export function withSaved(rolls: SavedRoll[], roll: SavedRoll): SavedRoll[] {
+  if (rolls.some((r) => r.name === roll.name)) return rolls.map((r) => (r.name === roll.name ? roll : r));
+  return rolls.length < MOST_SAVED ? [...rolls, roll] : rolls;
+}
+
+/** The looks for other dice (`next`): each one takes that of a die of its kind among the ones before, the second D6 that of the second D6. A kind that wasn't there gets the usual look. */
+export function moveLooks(before: DieType[], looks: string[], next: DieType[], usual: string): string[] {
+  const seen: DieType[] = [];
+  return next.map((type) => {
+    const same = looks.filter((_, i) => before[i] === type);
+    seen.push(type);
+    return same[seen.filter((t) => t === type).length - 1] || same[0] || usual;
+  });
+}

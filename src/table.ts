@@ -3,15 +3,17 @@
 // card also has the dice to roll next, a bonus, advantage and the looks to pick from, for all dice or
 // for each one its own; all of it is remembered in this browser.
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
-// draw.ts, the sound in sound.ts, the recent rolls in history.ts, shaking a phone in shake.ts,
+// draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Roll, type Vec3 } from './physics.js';
-import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, readBonus, readLooks, readSet, score, setText, sideText, signed, thrownSet } from './diceset.js';
+import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readLooks, readSet, rollText, score, sideText, signed, thrownSet, type Choice } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { eachDie, makeHistory } from './history.js';
 import { growth } from './pixels.js';
+import { makeSaved } from './saved.js';
 import { makeShake } from './shake.js';
 import { makeSmooth } from './smooth.js';
+import type { KnockId } from './knock.js';
 import { makeDiceSound } from './sound.js';
 import { makeTilt } from './tilt.js';
 import { makeTumble, type Tumble, type TumblingDie } from './tumble.js';
@@ -48,6 +50,8 @@ export interface Table {
   choose(): void;
   /** Lays the chosen dice in the middle without a roll, their highest number up, ready to tap or grab. */
   lay(): void;
+  /** Changes what the dice sound like, to fit what they roll on. */
+  sound(id: KnockId): void;
 }
 
 /** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), whether it doesn't count (the lower D20 with advantage), its look, its place among the chosen dice (-1: it isn't chosen any more, it only still lies there), whether its number was on a card already, and whether it glows (a D20 that just came up 20). */
@@ -80,6 +84,8 @@ const myBonus = () => readBonus(localStorage.getItem(BONUS_KEY));
 const myAdvantage = () => localStorage.getItem(ADVANTAGE_KEY) === 'on' && canHaveAdvantage(myDice());
 /** The dice that will be thrown: the chosen ones, and with advantage the second D20 at the end. */
 const myThrow = () => thrownSet(myDice(), myAdvantage());
+/** Everything that is chosen for the next roll. */
+const myChoice = (): Choice => ({ dice: myDice(), bonus: myBonus(), advantage: myAdvantage() });
 /** The look of each die that will be thrown, in the same order. */
 const myLooks = () => readLooks(localStorage.getItem(LOOKS_KEY), myThrow(), DESIGNS.map((d) => d.id), myDesign().id);
 /** What people call a die. */
@@ -96,7 +102,12 @@ export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
   const shake = makeShake(() => roll());
   const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); }, loosen);
-  const past = makeHistory(el, () => refit());
+  // The upper left corner: the recent rolls and the saved ones.
+  const corner = document.createElement('div');
+  corner.className = 'dice-corner';
+  el.append(corner);
+  const past = makeHistory(corner, () => refit());
+  const saved = makeSaved(corner, { chosen: myChoice, roll: (choice) => roll(choice), moved: () => refit() });
   const smooth = makeSmooth(MOST_DICE);
   const cards = document.createElement('div');
   cards.className = 'dice-cards';
@@ -120,15 +131,15 @@ export function makeTable(el: HTMLElement): Table {
   const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
 
   /**
-   * Gets the chosen dice ready to be drawn, one kind at a time and in between other things. Else it would all have to
-   * happen in the first picture of the next roll, and the dice would stand still and then jump ahead.
+   * Gets the chosen dice ready to be drawn, and then their sound, bit by bit and in between other things. Else it would all
+   * have to happen in the first picture of the next roll, and the dice would stand still and then jump ahead.
    */
   function getReady() {
     clearTimeout(later);
     later = setTimeout(() => {
       if (busy || !ready) return; // (throwDice does what is left)
       const looks = myLooks();
-      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i])))) getReady();
+      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare()) getReady();
     }, 60);
   }
 
@@ -160,7 +171,7 @@ export function makeTable(el: HTMLElement): Table {
 
   /**
    * Finds each die of a finished throw its place up close: as big as fits beside (or above) the card and
-   * clear of the open list of recent rolls, in rows when there are several, every number upright and straight in front of the viewer.
+   * clear of the open lists of recent and saved rolls, in rows when there are several, every number upright and straight in front of the viewer.
    */
   function holdUp(t: Throw) {
     if (!ready || !t.card) return;
@@ -175,7 +186,7 @@ export function makeTable(el: HTMLElement): Table {
     const beside = left > top; // (more room next to the card than above it)
     const high = (beside ? h : top) - 12;
     // In the middle of the page, unless they'd be a lot smaller than in all the room left of the card.
-    const from = past.edge() + 12;
+    const from = Math.max(past.edge(), saved.edge()) + 12;
     let [middle, best] = [w / 2, fit(beside ? Math.min(2 * left - w, w - 2 * from) : w - 16, high)];
     if (beside) {
       const all = fit(left - from, high);
@@ -316,7 +327,7 @@ export function makeTable(el: HTMLElement): Table {
     hint = document.createElement('button');
     hint.className = 'dice-hint';
     hint.textContent = 'Tap to roll';
-    hint.onclick = roll;
+    hint.onclick = () => roll();
     el.append(hint);
     fitHint();
   }
@@ -445,7 +456,8 @@ export function makeTable(el: HTMLElement): Table {
         b.setAttribute('aria-label', `Die ${i + 1}, ${nameOf(dice[i]!)}, ${designById(looks[i]).name}`);
       }
       const [bonus, advantage] = [myBonus(), myAdvantage()];
-      box.querySelector('[data-roll]')!.textContent = `Roll ${setText(set)}${bonus ? ` ${bonus > 0 ? '+' : '\u2212'} ${Math.abs(bonus)}` : ''}${advantage ? ' with advantage' : ''}`;
+      box.querySelector('[data-roll]')!.textContent = `Roll ${rollText(myChoice())}`;
+      saved.show();
       box.querySelector('.dice-extra b')!.textContent = signed(bonus);
       for (const b of box.querySelectorAll<HTMLButtonElement>('[data-bonus]')) b.disabled = Math.abs(bonus + Number(b.dataset.bonus)) > MOST_BONUS;
       const higher = box.querySelector<HTMLButtonElement>('[data-advantage]')!;
@@ -526,6 +538,17 @@ export function makeTable(el: HTMLElement): Table {
     picked = moved(picked);
   }
 
+  /** Chooses all of this for the next roll, in the looks that dice of the same kind have now. */
+  function chooseAll(next: Choice) {
+    const looks = moveLooks(myThrow(), myLooks(), thrownSet(next.dice, next.advantage), myDesign().id);
+    localStorage.setItem(SET_KEY, next.dice.join(','));
+    localStorage.setItem(LOOKS_KEY, looks.join(','));
+    localStorage.setItem(BONUS_KEY, String(next.bonus));
+    localStorage.setItem(ADVANTAGE_KEY, next.advantage ? 'on' : 'off');
+    picked = -1;
+    saved.show();
+  }
+
   // ---- Throwing
 
   /** Takes the dice off the table, with their card and what they are grabbed by. */
@@ -537,20 +560,22 @@ export function makeTable(el: HTMLElement): Table {
     live = null;
   }
 
-  /** Throws the chosen dice in their looks, unless dice are still rolling. (Ones that only follow the tilted phone don't have to stop first.) */
-  function roll() {
-    if (busy && (!live || hand)) return;
+  /** Throws the chosen dice in their looks, unless dice are still rolling. (Ones that only follow the tilted phone don't have to stop first.) `next` is a saved roll to choose first. Says whether it could. */
+  function roll(next?: Choice): boolean {
+    if (busy && (!live || hand)) return false;
     busy = true;
     live = null;
-    throwDice().catch((err) => { busy = false; console.warn(err); });
+    throwDice(next).catch((err) => { busy = false; console.warn(err); });
+    return true;
   }
 
   /** Works the whole roll out, then plays it back: the picture by the clock, and the sounds planned ahead. */
-  async function throwDice() {
+  async function throwDice(next?: Choice) {
     const [v, loud] = await Promise.all([getView(), sound.unlock()]);
     if (hand) return; // (a die was grabbed in that short moment: letting go of it is the roll)
     v?.resize();
     clear();
+    if (next) chooseAll(next); // (only now: until here the old dice could still get their result, with the old bonus)
     const calm = !v || lessMotion();
     const [types, looks] = [myThrow(), myLooks()];
     const speed = el.clientHeight > el.clientWidth ? 20 : 16;
@@ -817,5 +842,5 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Lays the dice down, and only notes it when that fails. */
   const lay = () => { layDice().catch((err) => console.warn(err)); };
-  return { roll, choose, lay };
+  return { roll, choose, lay, sound: (id) => { sound.use(id); getReady(); } };
 }

@@ -3,13 +3,14 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { momentOf, canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readLooks, readPast, readSaved, readSet, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
 import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
+import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -356,6 +357,31 @@ test('a saved bonus and saved rolls are read back, and nonsense is left out', ()
   assert.ok(past.length === MOST_PAST && past[0]!.total === 29, 'the newest first, the oldest gone');
 });
 
+test('a roll saved under a name is read back, and nonsense is left out', () => {
+  const sword: SavedRoll = { name: 'Sword attack', dice: ['d20'], bonus: 5, advantage: true };
+  const fire: SavedRoll = { name: '<b>Fire</b> & "ice"', dice: ['d6', 'd6'], bonus: -1, advantage: false };
+  assert.deepEqual(readSaved(JSON.stringify([sword, fire])), [sword, fire]);
+  assert.deepEqual([readSaved(null), readSaved('{'), readSaved('{}')], [[], [], []]);
+  assert.deepEqual(readSaved(JSON.stringify([null, 3, { name: 'x' }, { ...sword, name: ' ' }, { ...sword, name: 7 }, { ...sword, dice: [] }, { ...sword, dice: ['d7'] }, { ...sword, dice: Array(7).fill('d6') }, fire])), [fire]);
+  assert.deepEqual(readSaved(JSON.stringify([{ ...fire, bonus: 99, advantage: true }])), [{ ...fire, bonus: 0 }], 'no advantage without a D20');
+  assert.deepEqual([rollText(sword), rollText(fire)], ['D20 + 5 with advantage', '2D6 \u2212 1']);
+});
+
+test('saving under the same name replaces that roll, and a full list stays as it is', () => {
+  const roll: SavedRoll = { name: 'A', dice: ['d20'], bonus: 0, advantage: false };
+  const two = withSaved(withSaved([], roll), { ...roll, name: 'B' });
+  assert.deepEqual(withSaved(two, { ...roll, bonus: 3 }).map((r) => `${r.name}${r.bonus}`), ['A3', 'B0']);
+  const full = Array.from({ length: MOST_SAVED }, (_, i) => ({ ...roll, name: String(i) }));
+  assert.equal(withSaved(full, roll), full);
+  assert.equal(withSaved(full, { ...roll, name: '4', bonus: 2 })[4]!.bonus, 2);
+  assert.equal(cleanName('  Sword \n\t attack '), 'Sword attack');
+  assert.equal([...cleanName('\u{1F5E1}'.repeat(50))].length, MOST_NAME, 'an emoji is not cut in half');
+});
+
+test('dice of a saved roll take the looks of the ones of their kind', () => {
+  assert.deepEqual(moveLooks(['d20', 'd6', 'd6'], ['tide', 'ember', 'reef'], ['d6', 'd6', 'd6', 'd20', 'd4'], 'confetti'), ['ember', 'reef', 'ember', 'tide', 'confetti']);
+});
+
 test('every die keeps its own look, and one without a look takes that of its kind or the usual one', () => {
   /** The looks that are read for these dice, when Tide, Ember and Oasis exist and Ember is the usual one. */
   const looks = (saved: string | null, ...dice: DieType[]) => readLooks(saved, dice, ['tide', 'ember', 'oasis'], 'ember');
@@ -425,6 +451,19 @@ test('a saved scenery that does not exist becomes the default, and every scenery
     for (const kind of id === 'default' ? (['small'] as const) : (['small', 'wide', 'huge', 'tall'] as const)) {
       assert.ok(existsSync(new URL(`../site/${sceneryPicture(id, kind)}`, import.meta.url)), `${id}, ${kind}`);
     }
+  }
+});
+
+test('every sound of a hit starts at once, never gets too loud, and has died away at the end', () => {
+  const random = seeded(12);
+  for (const id of Object.keys(KNOCKS) as KnockId[]) for (const pair of [false, true]) for (let i = 0; i < 8; i++) {
+    const samples = makeTake(id, pair, random);
+    /** The loudest sample of a part of it, as loud as the hardest hit plays it. */
+    const loudest = (from: number, to?: number) => samples.subarray(from, to).reduce((most, x) => Math.max(most, Math.abs(x)), 0) * KNOCKS[id].gain;
+    const most = loudest(0);
+    assert.ok(most > 0.05 && most < 1, `${id}: ${most}`);
+    assert.ok(loudest(0, 900) > most / 3, `${id} starts late`);
+    assert.ok(loudest(-400) < most / 100, `${id} is cut off`);
   }
 });
 

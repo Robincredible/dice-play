@@ -131,12 +131,21 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-pick button:hover img { transform: scale(1.15); }
 .dice-pick [aria-pressed="true"] img { box-shadow: 0 0 0 calc(2 * var(--px)) #fff; }
 .dice-pick span { grid-column: 1 / -1; padding-top: calc(4 * var(--px)); text-align: center; font-size: calc(13 * var(--px)); font-weight: 600; opacity: .75; }
-/* ---- The recent rolls (src/history.ts), in the corner. */
-.dice-past { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); left: calc(12 * var(--px) + var(--safe-left)); font-size: calc(13 * var(--px)); }
-.dice-past button { padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-weight: 600; cursor: pointer; }
-.dice-past button:hover { border-color: rgba(255, 255, 255, .5); }
-.dice-past > div { width: calc(230 * var(--px)); max-height: min(calc(420 * var(--px)), 100vh - 80 * var(--px)); margin-top: calc(6 * var(--px)); padding: calc(10 * var(--px)) calc(14 * var(--px)); overflow-y: auto; border-radius: calc(14 * var(--px)); background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
-.dice-past [hidden] { display: none; }
+/* ---- The upper left corner: the buttons of the recent and the saved rolls side by side, and the open lists under them. When
+   both are open the saved ones come first, and each scrolls when there isn't enough room. (Their boxes are left out of the
+   layout, so the buttons and lists stand in one grid. The corner itself lets presses through to the dice.) */
+.dice-corner { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); bottom: calc(12 * var(--px) + var(--safe-bottom)); left: calc(12 * var(--px) + var(--safe-left)); display: grid; grid-template: auto fit-content(55%) minmax(0, 1fr) / auto auto 1fr; justify-content: start; align-items: start; column-gap: calc(6 * var(--px)); font-size: calc(13 * var(--px)); pointer-events: none; }
+.dice-corner:has(.dice-past > div[hidden]) { grid-template-rows: auto minmax(0, 1fr); }
+.dice-past, .dice-saved { display: contents; }
+.dice-corner > div > * { pointer-events: auto; }
+.dice-corner > div > div { grid-column: 1 / -1; }
+.dice-saved > div { grid-row: 2; }
+.dice-past > div { grid-row: 3; }
+/* ---- The recent rolls (src/history.ts). */
+.dice-past button, .dice-saved > button { padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-weight: 600; cursor: pointer; }
+.dice-past button:hover, .dice-saved > button:hover { border-color: rgba(255, 255, 255, .5); }
+.dice-past > div, .dice-saved > div { width: calc(236 * var(--px)); max-height: min(420 * var(--px), 100% - 6 * var(--px)); margin-top: calc(6 * var(--px)); padding: calc(10 * var(--px)) calc(14 * var(--px)); overflow-y: auto; border-radius: calc(14 * var(--px)); background: rgba(12, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .16); }
+.dice-past [hidden], .dice-saved [hidden] { display: none; }
 .dice-past ol { margin: 0 0 calc(10 * var(--px)); padding: 0; list-style: none; }
 .dice-past li { display: flex; align-items: center; gap: calc(12 * var(--px)); padding: calc(5 * var(--px)) 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
 .dice-past li > b { flex: none; min-width: calc(38 * var(--px)); text-align: center; font: 900 calc(24 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; }
@@ -145,8 +154,28 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-past .crit > b { color: #ffc861; }
 .dice-past .fumble > b { color: #ff6b6b; }
 .dice-past p { margin: calc(2 * var(--px)) 0; }
+/* ---- The saved rolls (src/saved.ts): each one is a button that rolls it, with a cross beside it to delete it. */
+.dice-saved ul { margin: 0 0 calc(8 * var(--px)); padding: 0; list-style: none; }
+.dice-saved li { display: flex; align-items: stretch; margin-bottom: calc(6 * var(--px)); border-radius: calc(8 * var(--px)); background: rgba(255, 255, 255, .09); }
+.dice-saved li button { border: 0; border-radius: inherit; background: none; cursor: pointer; touch-action: manipulation; }
+.dice-saved li button:hover { background: rgba(255, 255, 255, .13); }
+.dice-saved [data-go] { flex: 1; min-width: 0; min-height: calc(42 * var(--px)); padding: calc(5 * var(--px)) calc(10 * var(--px)); text-align: left; }
+.dice-saved [data-go] > * { display: block; overflow-wrap: anywhere; }
+.dice-saved [data-go] span { font-size: calc(12 * var(--px)); opacity: .75; }
+.dice-saved [data-gone] { flex: none; width: calc(38 * var(--px)); font-size: calc(18 * var(--px)); opacity: .7; }
+.dice-saved [data-gone]:hover { opacity: 1; }
+.dice-saved p { display: inline; margin: 0; overflow-wrap: anywhere; }
+.dice-saved .dice-saved-undo { margin-left: calc(4 * var(--px)); padding: calc(4 * var(--px)); border: 0; background: none; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.dice-saved form { display: grid; gap: calc(6 * var(--px)); margin-top: calc(8 * var(--px)); }
+/* (Text can be selected here, or Safari wouldn't let anybody type. And an iPhone zooms in on letters smaller than 16px.) */
+.dice-saved input { width: 100%; padding: calc(7 * var(--px)) calc(10 * var(--px)); border: 1px solid rgba(255, 255, 255, .3); border-radius: calc(6 * var(--px)); background: rgba(0, 0, 0, .3); color: inherit; font: inherit; font-size: calc(16 * var(--px)); -webkit-user-select: text; user-select: text; }
+.dice-saved input::placeholder { color: rgba(255, 255, 255, .6); }
+.dice-saved form button { padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 0; border-radius: calc(6 * var(--px)); background: #fff; color: #14101c; font-weight: 700; cursor: pointer; }
+.dice-saved form button:disabled { opacity: .4; cursor: default; }
 /* ---- The choice of scenery (src/scenery.ts), in the other corner. */
-.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; }
+.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; pointer-events: none; }
+/* (When it's open, its box is as wide as the choice, also beside its button. There it lets presses through, or it would cover "Saved rolls" on a phone.) */
+.scenery > * { pointer-events: auto; }
 .scenery button { cursor: pointer; }
 .scenery-open { display: block; margin-left: auto; padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-weight: 600; }
 .scenery-open:hover { border-color: rgba(255, 255, 255, .5); }
@@ -159,10 +188,12 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .scenery [aria-pressed="false"] span { opacity: .75; }
 .scenery p { grid-column: 1 / -1; margin: 0; font-weight: 400; }
 @media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
-/* On a phone on its side the card is as high as the screen, so while it's there the button stands beside "Recent rolls". */
+/* On a phone on its side the card is as high as the screen, so while it's there the button stands beside the two in the other corner. Those get
+   shorter names, so all three fit next to the card. */
 @media (max-height: 450px) and (orientation: landscape) {
-  #table:has(.dice-card) .scenery { right: auto; left: calc(126px + var(--safe-left)); }
+  #table:has(.dice-card) .scenery { right: auto; left: calc(164px + var(--safe-left)); }
   #table:has(.dice-card) .scenery-open { margin-left: 0; }
+  .dice-corner > div > button > span { display: none; }
 }
 
 /* Where there is room beside the dice, the card stands there, so the dice can come close in the middle. */

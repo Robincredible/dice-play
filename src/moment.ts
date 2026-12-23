@@ -1,5 +1,5 @@
 // The sounds of the two special moments of a D20: a bright chime for a 20 and a sad little thud for a 1. Like the hits of
-// the dice (sound.ts) they are made on the spot, from plain notes. The glow around a 20 is in styles.css (.dice-grip.crit),
+// the dice (knock.ts) they are made on the spot, from plain notes. The glow around a 20 is in styles.css (.dice-grip.crit),
 // and table.ts says when it's time.
 
 /** How long after the dice stopped the moment starts (seconds): the die is then nearly up close. The glow in styles.css waits as long. */
