@@ -12,6 +12,7 @@ import { eachDie, makeHistory } from './history.js';
 import { growth } from './pixels.js';
 import { makeShake } from './shake.js';
 import { makeSmooth } from './smooth.js';
+import type { KnockId } from './knock.js';
 import { makeDiceSound } from './sound.js';
 import { makeTilt } from './tilt.js';
 import { makeTumble, type Tumble, type TumblingDie } from './tumble.js';
@@ -48,6 +49,8 @@ export interface Table {
   choose(): void;
   /** Lays the chosen dice in the middle without a roll, their highest number up, ready to tap or grab. */
   lay(): void;
+  /** Changes what the dice sound like, to fit what they roll on. */
+  sound(id: KnockId): void;
 }
 
 /** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), whether it doesn't count (the lower D20 with advantage), its look, and its place among the chosen dice (-1: it isn't chosen any more, it only still lies there). */
@@ -812,5 +815,5 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Lays the dice down, and only notes it when that fails. */
   const lay = () => { layDice().catch((err) => console.warn(err)); };
-  return { roll, choose, lay };
+  return { roll, choose, lay, sound: sound.use };
 }

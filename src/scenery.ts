@@ -1,19 +1,20 @@
 // The scenery: a button in the upper right corner with a choice of backgrounds. "Default" is the dark
 // game table that styles.css draws. The others are pictures in site/scenery, made by
 // scripts/make-sceneries.mjs, which are only downloaded when somebody chooses them. The choice is
-// remembered in this browser.
+// remembered in this browser. The dice sound different on each kind of ground.
+import type { KnockId } from './knock.js';
 
-/** The sceneries to choose from. The first one has no picture of its own: it's the page as it always was. `edge` is the average colour along the top of the picture, for an iPhone's status bar. */
+/** The sceneries to choose from. The first one has no picture of its own: it's the page as it always was. `edge` is the average colour along the top of the picture, for an iPhone's status bar. `knock` is what dice sound like on it (src/knock.ts). */
 export const SCENERIES = [
-  { id: 'default', name: 'Default', edge: '#190f27' },
-  { id: 'map', name: 'Map', edge: '#906033' },
-  { id: 'forest', name: 'Forest', edge: '#154031' },
-  { id: 'town', name: 'Town', edge: '#34202d' },
-  { id: 'dungeon', name: 'Dungeon', edge: '#1d1819' },
-  { id: 'temple', name: 'Temple', edge: '#312b24' },
-  { id: 'table', name: 'Table', edge: '#322117' },
-  { id: 'tavern', name: 'Tavern', edge: '#22120c' },
-] as const;
+  { id: 'default', name: 'Default', edge: '#190f27', knock: 'soft' },
+  { id: 'map', name: 'Map', edge: '#906033', knock: 'soft' },
+  { id: 'forest', name: 'Forest', edge: '#154031', knock: 'earth' },
+  { id: 'town', name: 'Town', edge: '#34202d', knock: 'stone' },
+  { id: 'dungeon', name: 'Dungeon', edge: '#1d1819', knock: 'stone' },
+  { id: 'temple', name: 'Temple', edge: '#312b24', knock: 'stone' },
+  { id: 'table', name: 'Table', edge: '#322117', knock: 'wood' },
+  { id: 'tavern', name: 'Tavern', edge: '#22120c', knock: 'wood' },
+] as const satisfies { id: string; name: string; edge: string; knock: KnockId }[];
 /** The name a scenery is saved and filed under. */
 export type SceneryId = (typeof SCENERIES)[number]['id'];
 
@@ -29,8 +30,8 @@ const HUGE = '(min-width: 3600px), (min-width: 2400px) and (min-resolution: 1.5d
 /** The file with a scenery's picture: `wide` for computers, `huge` for 4K screens, `tall` for phones, `small` for its button. */
 export const sceneryPicture = (id: SceneryId, kind: 'wide' | 'huge' | 'tall' | 'small') => `scenery/${id}-${kind}.webp`;
 
-/** Puts the button and its choices in `el`, which fills the page, and the chosen scenery in `room`, the background behind it. */
-export function makeScenery(el: HTMLElement, room: HTMLElement) {
+/** Puts the button and its choices in `el`, which fills the page, and the chosen scenery in `room`, the background behind it. `sound` is called with the sound that fits, each time another one shows. */
+export function makeScenery(el: HTMLElement, room: HTMLElement, sound: (id: KnockId) => void) {
   const box = document.createElement('div');
   box.className = 'scenery';
   box.innerHTML = `
@@ -49,8 +50,12 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
     for (const b of panel.querySelectorAll<HTMLElement>('[data-scenery]')) b.setAttribute('aria-pressed', String(b.dataset.scenery === chosen));
   };
 
-  /** Gives an iPhone's status bar the colour of the scenery below it (.top-edge in styles.css says how). */
-  const colourEdge = (id: SceneryId) => document.documentElement.style.setProperty('--top-edge', SCENERIES.find((s) => s.id === id)!.edge);
+  /** Lets the rest fit the scenery that shows now: the sound of the dice, and the colour of an iPhone's status bar (.top-edge in styles.css says how). */
+  const fit = (id: SceneryId) => {
+    const { edge, knock } = SCENERIES.find((s) => s.id === id)!;
+    document.documentElement.style.setProperty('--top-edge', edge);
+    sound(knock);
+  };
 
   /** Opens or closes the choice. Its little pictures are loaded the first time. */
   const toggle = (on: boolean) => {
@@ -74,7 +79,7 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
     const old = [...room.children];
     if (id === 'default') {
       for (const x of old) leave(x);
-      colourEdge(id);
+      fit(id);
       return;
     }
     const picture = document.createElement('picture');
@@ -89,7 +94,7 @@ export function makeScenery(el: HTMLElement, room: HTMLElement) {
     }
     if (chosen !== id) return; // (another one was chosen while this one loaded)
     room.append(picture);
-    colourEdge(id);
+    fit(id);
     for (const x of old) leave(x, 700); // (once the new one covers it)
   }
 
