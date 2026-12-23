@@ -4,6 +4,7 @@
 // diceset.ts; which dice are chosen and how they are thrown is up to table.ts.)
 import { cleanName, MOST_NAME, MOST_SAVED, readSaved, rollText, withSaved, type Choice, type SavedRoll } from './diceset.js';
 import { wide } from './history.js';
+import { escapeCloses } from './panels.js';
 
 /** Where they are kept in this browser. */
 const SAVED_KEY = 'polydice-goblin.saved';
@@ -14,8 +15,8 @@ const OPEN_KEY = 'polydice-goblin.saved-open';
 export interface SavedActions {
   /** The dice, bonus and advantage or disadvantage that are chosen now. */
   chosen(): Choice;
-  /** Chooses these and rolls them; false when that can't be done now, because dice are still rolling. */
-  roll(choice: Choice): boolean;
+  /** Chooses these and rolls them, and names the result after them; false when that can't be done now, because dice are still rolling. */
+  roll(choice: SavedRoll): boolean;
   /** The list opened or closed on a wide page, so the dice may have to move. */
   moved(): void;
 }
@@ -35,7 +36,7 @@ export function makeSaved(corner: HTMLElement, { chosen, roll, moved }: SavedAct
     <button type="button" class="dice-saved-open" aria-label="Saved rolls" aria-expanded="false" aria-controls="dice-saved-list">Saved<span> rolls</span></button>
     <div id="dice-saved-list" hidden>
       <ul></ul>
-      <p role="status"></p><button type="button" class="dice-saved-undo" hidden>Undo</button>
+      <div class="dice-saved-said"><p role="status"></p><button type="button" class="dice-saved-undo" hidden>Undo</button></div>
       <form><input type="text" maxlength="${MOST_NAME}" placeholder="Name, like Sword attack" aria-label="Name for this roll" autocomplete="off" enterkeyhint="done"><button type="submit"></button></form>
     </div>`;
   corner.append(box);
@@ -96,12 +97,19 @@ export function makeSaved(corner: HTMLElement, { chosen, roll, moved }: SavedAct
   const toggle = (on: boolean, remember = true) => {
     panel.hidden = !on;
     open.setAttribute('aria-expanded', String(on));
+    escapeCloses(escape, on);
     before = null;
     if (on) fill();
     if (!remember || !wide()) return;
     if (on) localStorage.setItem(OPEN_KEY, 'yes');
     else localStorage.removeItem(OPEN_KEY);
     moved();
+  };
+  /** Closes the list for the Escape key. That isn't remembered. */
+  const escape = () => {
+    if (panel.contains(document.activeElement)) open.focus();
+    toggle(false, false);
+    if (wide()) moved();
   };
   if (wide() && localStorage.getItem(OPEN_KEY)) toggle(true, false);
 
@@ -139,11 +147,6 @@ export function makeSaved(corner: HTMLElement, { chosen, roll, moved }: SavedAct
     // To the new one in the list: it scrolls into view, a phone's keyboard goes away, and Enter rolls it.
     list.querySelector<HTMLElement>(`[data-go="${rolls.findIndex((r) => r.name === name)}"]`)?.focus();
   };
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || panel.hidden) return;
-    if (panel.contains(document.activeElement)) open.focus();
-    toggle(false);
-  });
   // On a small page the list covers the dice, so a press beside it closes it.
   document.addEventListener('pointerdown', (e) => {
     if (!wide() && !panel.hidden && !box.contains(e.target as Node)) toggle(false);

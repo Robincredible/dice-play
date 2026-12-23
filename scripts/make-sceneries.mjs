@@ -1,6 +1,6 @@
 // Makes the background pictures for the Scenery setting: site/scenery/<name>-wide.webp for computers,
 // <name>-huge.webp for 4K screens, <name>-tall.webp for phones, and <name>-small.webp for the button. The drawing itself is in
-// scenery-art.mjs. "Default" is the page's own background, so it only gets a small picture.
+// scenery-art.mjs. "Firelight" (default) is the page's own background, so it only gets a small picture.
 //
 // Run it again after changing a drawing. Like make-pictures.mjs it needs a browser it can control, and
 // also the font of the names on the map (SIL Open Font License; it isn't part of the website):

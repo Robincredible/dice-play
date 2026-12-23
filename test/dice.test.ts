@@ -321,6 +321,7 @@ test('a screen reader gets the result in a sentence', () => {
   assert.equal(say([['d20', 14]]), 'You rolled 14.');
   assert.equal(say([['d10', 10]]), 'You rolled 10.', 'a 0 alone is ten');
   assert.equal(say([['d20', 20]]), 'Natural 20.');
+  assert.equal(resultText({ ...score([{ type: 'd20', number: 14 }], plain), name: 'Longbow' }, null), 'Longbow: You rolled 14.');
   assert.equal(say([['d20', 1]], { bonus: 5, edge: null }), 'Natural 1, 6 in total. D20 1, bonus +5.');
   assert.equal(say([['d20', 9], ['d20', 4], ['d6', 3]], { bonus: -2, edge: 'advantage' }), "With advantage you rolled 10. D20 9, D20 4 doesn't count, D6 3, bonus \u22122.");
 });
@@ -370,6 +371,8 @@ test('a saved bonus, advantage and rolls are read back, and nonsense is left out
   assert.deepEqual([signed(5), signed(-2), signed(0)], ['+5', '\u22122', '0']);
   const roll = score([{ type: 'd20', number: 4 }, { type: 'd20', number: 20 }], { bonus: 3, edge: 'advantage' });
   assert.deepEqual(readPast(JSON.stringify([roll])), [roll]);
+  const [named, nonsense] = [{ ...roll, name: '<b>Axe</b>' }, { ...roll, name: 7 }];
+  assert.deepEqual(readPast(JSON.stringify([named, nonsense])), [named, roll], 'a saved roll keeps its name');
   assert.deepEqual([readPast(null), readPast('{'), readPast('{}')], [[], [], []]);
   assert.deepEqual(readPast(JSON.stringify([null, 3, { total: 3 }, { total: 3, dice: [{ type: '<b>', number: 3 }] }, { total: '3', dice: [] }, roll])), [roll]);
   let past = [roll];

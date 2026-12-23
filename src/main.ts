@@ -14,8 +14,9 @@ makeScenery(el, document.querySelector<HTMLElement>('.room')!, table.scenery);
 
 // The keys: D, space or Enter rolls, Shift + D opens the choice of dice. (On a button, space and Enter press that, and where a name is typed they are just letters.)
 document.addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('a, button, input')) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('a, input')) return;
   const key = e.key.toLowerCase();
+  if (key !== 'd' && (e.target as Element).closest?.('button')) return; // (space and Enter press that button)
   if (key === 'd' && e.shiftKey) table.choose();
   else if (key === 'd' || key === ' ' || key === 'enter') { e.preventDefault(); table.roll(); }
 });

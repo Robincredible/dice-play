@@ -34,8 +34,8 @@ export interface Extras { bonus: number; edge: Edge }
 export interface Choice extends Extras { dice: DieType[] }
 /** A choice somebody saved under a name. */
 export interface SavedRoll extends Choice { name: string }
-/** A finished roll: what it adds up to, the bonus in that, whether a D20 that counts alone shows 20 or 1, and every die (`out`: it doesn't count). */
-export interface Result { total: number; bonus: number; natural: boolean; dice: (Rolled & { out: boolean })[] }
+/** A finished roll: what it adds up to, the bonus in that, whether a D20 that counts alone shows 20 or 1, every die (`out`: it doesn't count), and the name when it was a saved roll. */
+export interface Result { name?: string; total: number; bonus: number; natural: boolean; dice: (Rolled & { out: boolean })[] }
 
 /** What is written on a side: a D10 has 0 for its ten, and the one with tens has 10 to 90 and 00. */
 export function sideText(type: DieType, number: number): string {
@@ -73,10 +73,10 @@ export function score(rolled: Rolled[], { bonus, edge }: Extras): Result {
   return { total: total(counts) + bonus, bonus, natural: alone?.type === 'd20' && (alone.number === 20 || alone.number === 1), dice };
 }
 
-/** A finished roll in one sentence or two, for a screen reader: "You rolled 14. D20 11, D6 3." A die that doesn't count says so. */
-export function resultText({ total, bonus, natural, dice }: Result, edge: Edge): string {
+/** A finished roll in one sentence or two, for a screen reader: "You rolled 14. D20 11, D6 3." A saved roll starts with its name. A die that doesn't count says so. */
+export function resultText({ name, total, bonus, natural, dice }: Result, edge: Edge): string {
   const out = dice.some((d) => d.out);
-  const first = natural ? `Natural ${dice.find((d) => !d.out)!.number}${bonus ? `, ${total} in total` : ''}` : `${out ? `With ${edge} you` : 'You'} rolled ${total}`;
+  const first = (name ? `${name}: ` : '') + (natural ? `Natural ${dice.find((d) => !d.out)!.number}${bonus ? `, ${total} in total` : ''}` : `${out ? `With ${edge} you` : 'You'} rolled ${total}`);
   const parts = dice.map((d) => `${DICE_TYPES.find((x) => x.type === d.type)!.name} ${sideText(d.type, d.number)}${d.out ? " doesn't count" : ''}`);
   if (bonus) parts.push(`bonus ${signed(bonus)}`);
   return parts.length > 1 ? `${first}. ${parts.join(', ')}.` : `${first}.`;
@@ -142,7 +142,8 @@ export function readPast(saved: string | null): Result[] {
   return (list as (Partial<Result> | null)[]).flatMap((r) => {
     const right = r && Number.isInteger(r.total) && Array.isArray(r.dice) && r.dice.length > 0
       && r.dice.every((d) => d && DICE_TYPES.some((x) => x.type === d.type) && Number.isInteger(d.number));
-    return right ? [{ total: r.total!, bonus: readBonus(String(r.bonus)), natural: r.natural === true, dice: r.dice!.map((d) => ({ type: d.type, number: d.number, out: d.out === true })) }] : [];
+    const name = typeof r?.name === 'string' ? cleanName(r.name) : '';
+    return right ? [{ ...(name ? { name } : {}), total: r.total!, bonus: readBonus(String(r.bonus)), natural: r.natural === true, dice: r.dice!.map((d) => ({ type: d.type, number: d.number, out: d.out === true })) }] : [];
   }).slice(0, MOST_PAST);
 }
 

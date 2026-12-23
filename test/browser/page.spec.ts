@@ -29,15 +29,30 @@ async function picture(page: Page, what: 'dice' | 'nothing') {
   return last;
 }
 
-test('a visitor can roll the dice, change their look and the scenery, save a roll, and hide the controls', async ({ page, isMobile }) => {
-  // Everything the browser complains about: errors in the code, and files that don't load.
+/**
+ * Opens the page and gives everything the browser complains about: errors in the code, and files that don't load. With `rolled`
+ * it's a visitor who came back: D20 + D6 + 1 with disadvantage is still chosen, and gets rolled.
+ */
+async function open(page: Page, rolled = false) {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
+  await page.goto('/');
+  if (!rolled) return problems;
+  await page.evaluate(() => { for (const [key, value] of [['dice', 'd20,d6'], ['bonus', '1'], ['advantage', 'disadvantage']]) localStorage.setItem(`polydice-goblin.${key}`, value!); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Tap to roll' }).click();
+  await result(page);
+  return problems;
+}
+
+// (A few tests and not one long one, because each has its own time limit, and GitHub's computers are slow.)
+
+test('roll the dice, and choose others on the card', async ({ page }) => {
+  const problems = await open(page);
 
   await test.step('roll the first die', async () => {
-    await page.goto('/');
     await page.getByRole('button', { name: 'Tap to roll' }).click();
     const { total } = await result(page);
     expect(total).toBeGreaterThanOrEqual(1);
@@ -93,6 +108,12 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     await expect(page.locator('.dice-out')).toHaveCount(1);
   });
 
+  expect(problems).toEqual([]);
+});
+
+test('change the look of the dice, the shape of the page and the scenery', async ({ page, isMobile }) => {
+  const problems = await open(page, true);
+
   await test.step('change the look', async () => {
     const looks = page.getByRole('group', { name: 'Choose the look of your dice' });
     if (isMobile) { // (on a phone they are hidden until you ask for them)
@@ -119,12 +140,23 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     await page.getByRole('button', { name: 'Scenery' }).click();
     await page.getByRole('button', { name: 'Forest' }).click();
     await expect(page.locator('.room img')).toHaveAttribute('src', 'scenery/forest-wide.webp');
-    await expect(page.getByRole('button', { name: 'Forest' })).toHaveAttribute('aria-pressed', 'true');
+    const forest = page.locator('[data-scenery="forest"]');
+    await expect(forest).toHaveAttribute('aria-pressed', 'true');
+    // (On a phone the choice closes, so the dice can be seen. On a wide page it stays, above the card.)
+    if (isMobile) await expect(forest).toBeHidden();
+    else expect((await page.locator('#scenery-list').boundingBox())!.y + (await page.locator('#scenery-list').boundingBox())!.height).toBeLessThan((await page.locator('.dice-said').boundingBox())!.y);
   });
+
+  expect(problems).toEqual([]);
+});
+
+test('save a roll, use the lists, and roll with the keys', async ({ page, isMobile }) => {
+  const problems = await open(page, true);
 
   await test.step('save D20 + D6 + 1 with disadvantage under a name, roll it with one press, and delete it', async () => {
     const list = page.locator('.dice-saved');
-    // (On its right side: with the sceneries open, their box reaches over the buttons on a phone and must let presses through.)
+    // (With the sceneries open, their box reaches over the buttons on a phone and must let presses through.)
+    await page.getByRole('button', { name: 'Scenery' }).click();
     const button = page.getByRole('button', { name: 'Saved rolls' });
     await button.click({ position: { x: (await button.boundingBox())!.width - 8, y: 16 } });
     // (A name with HTML in it has to show up as it was typed. Its D and space must not roll the dice.)
@@ -138,6 +170,7 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     const { total, each } = await result(page);
     expect(each).toHaveLength(4);
     expect(Math.min(each[0]!, each[1]!) + each[2]! + 1).toBe(total);
+    await expect(page.locator('.dice-name')).toHaveText('Dread <b>axe</b>');
     if (isMobile) {
       await expect(list.getByRole('list')).toBeHidden(); // (the dice get the room)
       await page.getByRole('button', { name: 'Saved rolls' }).click();
@@ -147,6 +180,49 @@ test('a visitor can roll the dice, change their look and the scenery, save a rol
     await list.getByRole('button', { name: 'Undo' }).click();
     await expect(list.locator('li')).toHaveCount(1);
   });
+
+  await test.step('clear the recent rolls and bring them back, and close one list at a time with Escape', async () => {
+    const past = page.locator('.dice-past');
+    const saved = page.locator('#dice-saved-list');
+    if (isMobile) await page.keyboard.press('Escape');
+    if (isMobile) await page.getByRole('button', { name: 'Recent rolls' }).click();
+    const many = 2;
+    await expect(past.locator('li')).toHaveCount(many);
+    await expect(past.locator('li').first()).toContainText('Dread <b>axe</b>');
+    await past.getByRole('button', { name: 'Clear' }).click();
+    await expect(past.locator('li')).toHaveCount(0);
+    await past.getByRole('button', { name: 'Undo' }).click();
+    await expect(past.locator('li')).toHaveCount(many);
+    if (isMobile) { await page.keyboard.press('Escape'); await expect(past.locator('ol')).toBeHidden(); return; }
+    await page.getByRole('button', { name: 'Scenery' }).click();
+    for (const [gone, still] of [['#scenery-list', '#dice-saved-list'], ['#dice-saved-list', '#dice-past-list']]) {
+      await page.keyboard.press('Escape');
+      await expect(page.locator(gone!)).toBeHidden();
+      await expect(page.locator(still!)).toBeVisible();
+    }
+    await expect(saved).toBeHidden();
+  });
+
+  await test.step('roll with the keys: the button to roll has the focus again', async () => {
+    const go = page.locator('[data-roll]');
+    await page.locator('[data-bonus="-1"]').focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    await go.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.dice-said')).toHaveCount(0);
+    await result(page);
+    await expect(go).toBeFocused();
+    await expect(page.locator('.dice-name')).toHaveCount(0); // (this one is no saved roll)
+    await page.keyboard.press('d');
+    await expect(page.locator('.dice-said')).toHaveCount(0);
+    await result(page);
+  });
+
+  expect(problems).toEqual([]);
+});
+
+test('hide the controls and bring them back', async ({ page }) => {
+  const problems = await open(page, true);
 
   await test.step('hide the controls, roll with the button that stays and by tapping the die, and bring them back', async () => {
     const controls = [page.getByRole('button', { name: 'Recent rolls' }), page.getByRole('button', { name: 'Saved rolls' }), page.getByRole('button', { name: 'Scenery' }), page.locator('.dice-set'), page.locator('.dice-extra'), page.locator('.dice-looks')];

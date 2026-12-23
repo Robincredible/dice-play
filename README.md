@@ -6,7 +6,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 
 - **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
 - **22 looks**, from Confetti to Stardust, drawn by the graphics chip. Every die can have its own.
-- **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
+- **Eight sceneries** behind the dice: firelight on a dark table, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
 - **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
@@ -28,10 +28,11 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Roll with advantage or disadvantage | Press "Advantage" or "Disadvantage" on the card ("Adv" or "Dis" on a phone), and press it again to switch it off. It needs exactly one D20 among your dice, and room for a second. The D20 that doesn't count goes dark and says so |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
 | Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone: a little, and they slide to the lower side; more, and they tumble there (a round D20 sooner than a D6), or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
-| Save a roll, and roll it with one press | Choose the dice, bonus and advantage or disadvantage on the card, press "Saved rolls" in the corner, type a name and press "Save". From then on, press its name in that list to roll it, or the cross to delete it. The same name again replaces it |
+| Save a roll, and roll it with one press | Choose the dice, bonus and advantage or disadvantage on the card, press "Saved rolls" in the corner, type a name and press "Save". From then on, press its name in that list to roll it, or the cross to delete it. The same name again replaces it. The result and the list of recent rolls then show the name |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | Hide the controls, so only the dice, the scenery, the result and the Roll button are left | Press the eye in the upper right corner (lower left on a phone on its side). "Show" or the Escape key brings everything back |
-| See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
+| See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list. "Clear" empties it, and "Undo" brings the rolls back |
+| Close a list or the choice of scenery | Press its button again or the Escape key, which closes the one you opened last |
 
 Your dice, their looks, scenery, extras, recent rolls, saved rolls and whether the controls are hidden are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
 
@@ -69,6 +70,7 @@ A roll goes through the files in this order:
 | `src/moment.ts` | The chime for a natural 20 and the sad thud for a natural 1 |
 | `src/history.ts` | The list of recent rolls |
 | `src/saved.ts` | The list of rolls saved under a name |
+| `src/panels.ts` | Lets the Escape key close the list that was opened last |
 | `src/hide.ts` | The button that hides all controls and brings them back |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
