@@ -90,6 +90,8 @@ A roll goes through the files in this order:
 | `test/dice.test.ts` | The tests of the dice and of the small choices the page makes |
 | `test/browser/page.spec.ts` | The browser check: whether the page works for a visitor. `playwright.config.ts` says how it runs |
 | `test/serve.test.ts` | The tests of that small web server |
+| `PRODUCT.md` | Who the page is for and what a design change must not break, for people and for design tools |
+| `.claude/`, `.impeccable/` | [Impeccable](https://impeccable.style), a design helper for the coding assistant Claude Code, with its settings. Not part of the page. Made by others, under the Apache License 2.0 |
 
 To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (its first lines say how).
 
@@ -97,7 +99,7 @@ To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, a
 
 ## License
 
-The code and the pictures are under the [MIT License](LICENSE): use, change and share them as you like, as long as you keep the copyright notice. The fonts have their own license.
+The code and the pictures are under the [MIT License](LICENSE): use, change and share them as you like, as long as you keep the copyright notice. The fonts and the design helper in `.claude/` have their own licenses.
 
 ## Fonts
 
