@@ -22,7 +22,7 @@ const nothing = () => {};
 /** A part of a sound, such as a volume or a note: takes everything, does nothing. */
 const part = (): unknown => {
   const value = { value: 0, setValueAtTime: nothing, linearRampToValueAtTime: nothing, exponentialRampToValueAtTime: nothing, setTargetAtTime: nothing };
-  return { gain: value, pan: value, frequency: value, Q: value, connect: (to: unknown) => to, disconnect: nothing, start: () => { started++; }, stop: nothing };
+  return { gain: value, pan: value, frequency: value, Q: value, playbackRate: value, connect: (to: unknown) => to, disconnect: nothing, start: () => { started++; }, stop: nothing };
 };
 
 /** The sound device. Its clock only goes when it runs. */
@@ -30,7 +30,6 @@ class PretendSound {
   state = 'suspended';
   ran = 0; // how long it ran, up to `since`
   since = 0;
-  sampleRate = 100;
   destination = {};
   onstatechange: (() => void) | null = null;
   dead = false;
@@ -38,7 +37,6 @@ class PretendSound {
   createStereoPanner = part;
   createBufferSource = part;
   createBiquadFilter = part;
-  createOscillator = part;
   /** Opens it. */
   constructor() { opened.push(this); }
   /** How long it has been running. */
@@ -48,8 +46,6 @@ class PretendSound {
     this.since = now;
     return this.ran;
   }
-  /** Some room for noise. */
-  createBuffer(_: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
   /** Goes to another state, and tells. */
   become(state: string) { void this.currentTime; this.state = state; this.onstatechange?.(); }
   /** Wakes up, if that's allowed. After an interruption nothing happens, as in Safari. */
@@ -62,6 +58,9 @@ class PretendSound {
   /** Is gone for good. */
   async close() { this.become('closed'); }
 }
+
+/** A piece of sound that was worked out: nothing keeps it here. */
+class PretendBuffer { copyToChannel = nothing; }
 
 /** The page: hears events, and can be hidden. */
 class Page extends EventTarget { hidden = false; }
@@ -86,9 +85,9 @@ const touch = (what: string) => page.dispatchEvent(new Event(what));
 beforeEach(() => {
   [opened, allowed, broken, started] = [[], true, false, 0];
   page = new Page();
-  Object.assign(globalThis, { document: page, window: new EventTarget(), AudioContext: PretendSound });
+  Object.assign(globalThis, { document: page, window: new EventTarget(), AudioContext: PretendSound, AudioBuffer: PretendBuffer });
 });
-afterEach(() => { for (const x of ['document', 'window', 'AudioContext']) delete (globalThis as Record<string, unknown>)[x]; });
+afterEach(() => { for (const x of ['document', 'window', 'AudioContext', 'AudioBuffer']) delete (globalThis as Record<string, unknown>)[x]; });
 
 /** Opens the sound with a first roll, and gives it with a check: does a hit make a sound now? */
 async function firstRoll() {

@@ -9,7 +9,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Eight sceneries** behind the dice: the default background, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
-- **Extras:** a bonus or penalty (D20 + 5), advantage (two D20s, the higher one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), and a list of your last 20 rolls.
+- **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
@@ -23,13 +23,14 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Choose other dice or another look | Use the card that shows the result, or press Shift + D to open it first. On a phone, press "Looks" on the card to show the looks |
 | Give one die its own look | With two or more dice, press its little picture beside "All" on the card, then a look. "All" gives every die the same look again |
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
-| Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
+| Roll with advantage or disadvantage | Press "Advantage" or "Disadvantage" on the card ("Adv" or "Dis" on a phone), and press it again to switch it off. It needs exactly one D20 among your dice, and room for a second. The D20 that doesn't count goes dark and says so |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
 | Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone: a little, and they slide to the lower side; more, and they tumble there (a round D20 sooner than a D6), or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
+| Save a roll, and roll it with one press | Choose the dice, bonus and advantage or disadvantage on the card, press "Saved rolls" in the corner, type a name and press "Save". From then on, press its name in that list to roll it, or the cross to delete it. The same name again replaces it |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
-Your dice, their looks, scenery, extras and recent rolls are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
+Your dice, their looks, scenery, extras, recent rolls and saved rolls are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
 
 ## Run it on your computer
 
@@ -44,7 +45,7 @@ Then open http://localhost:4321. After changing something in `src`, stop it with
 
 `npm test` checks the types, the dice's fairness, and that every function has a comment.
 
-`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look and changes the scenery. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
+`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look, changes the scenery and saves a roll. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
 
 Want to change something, or make your own version? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
@@ -57,15 +58,17 @@ A roll goes through the files in this order:
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
    With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. Nothing but gravity, the table and the other dice moves them. It's fair because dice that were held up close first fall down turning at random, before any tilt can work on them.
 4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
-5. `src/sound.ts` makes a click for every hit. There are no sound files. It also wakes the sound up when you come back from another tab or app, because Safari doesn't always do that by itself.
+5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a dry click with a few little bounces, or wood, stone or earth to fit the scenery. There are no sound files. The recipes were tuned by measuring recordings of real dice. `src/sound.ts` also wakes the sound up when you come back from another tab or app, because Safari doesn't always do that by itself.
 
 | File | What it's for |
 | --- | --- |
-| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus and advantage), which look each die has, and reading what was saved |
+| `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus, advantage and disadvantage), which look each die has, and reading what was saved |
 | `src/history.ts` | The list of recent rolls |
+| `src/saved.ts` | The list of rolls saved under a name |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
-| `src/scenery.ts` | The choice of background, and the matching colour of an iPhone's status bar |
+| `src/scenery.ts` | The choice of background, with the matching sound of the dice and colour of an iPhone's status bar |
+| `src/knock.ts` | The recipes of what a hit sounds like: dry, wood, stone and earth |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
 | `src/tumble.ts` | Drops the dice and moves them when the phone is tilted or flicked |
 | `src/tilt.ts` | Tells which side of the phone is the lowest, and when it was really tilted or flicked |
@@ -84,7 +87,7 @@ A roll goes through the files in this order:
 
 To add a look, add an entry to `DESIGNS`, then run `scripts/make-pictures.mjs` (its first lines say how).
 
-To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts` (with `edge`, the average colour along its top), then run `scripts/make-sceneries.mjs`.
+To add a scenery, write a function that draws it in `scripts/scenery-art.mjs`, add its name to `SCENES` there, to `ALL` in `scripts/make-sceneries.mjs` and to `SCENERIES` in `src/scenery.ts` (with `edge`, the average colour along its top, and `knock`, what dice sound like on it), then run `scripts/make-sceneries.mjs`.
 
 ## License
 

@@ -3,13 +3,14 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
 import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
+import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -311,43 +312,77 @@ test('dice add up: a die with tens and a D10 make 1 to 100', () => {
   assert.deepEqual([readSet(null), readSet('x')], [['d20'], ['d20']]);
 });
 
-test('a bonus is added, and with advantage only the higher D20 counts', () => {
-  const plain = { bonus: 0, advantage: false };
+test('a bonus is added, and only the higher D20 counts with advantage, the lower with disadvantage', () => {
+  const plain = { bonus: 0, edge: null };
   const [low, high, six] = [{ type: 'd20', number: 4 }, { type: 'd20', number: 17 }, { type: 'd6', number: 3 }] as const;
   assert.equal(score([low], { ...plain, bonus: 5 }).total, 9);
   assert.equal(score([low], { ...plain, bonus: -6 }).total, -2);
   assert.equal(score([low, high], plain).total, 21, 'without advantage both count');
   for (const dice of [[low, high, six], [high, low, six]]) {
-    const r = score(dice, { bonus: 2, advantage: true });
-    assert.equal(r.total, 22);
-    assert.deepEqual(r.dice.filter((d) => d.out).map((d) => d.number), [4]);
+    for (const [edge, sum, out] of [['advantage', 22, 4], ['disadvantage', 9, 17]] as const) {
+      const r = score(dice, { bonus: 2, edge });
+      assert.equal(r.total, sum);
+      assert.deepEqual(r.dice.filter((d) => d.out).map((d) => d.number), [out]);
+    }
   }
-  assert.equal(score([high, high], { ...plain, advantage: true }).dice.filter((d) => d.out).length, 1, 'of two equal ones, one counts');
-  assert.equal(score([low], { ...plain, advantage: true }).total, 4, 'one alone always counts');
+  for (const edge of ['advantage', 'disadvantage'] as const) {
+    assert.equal(score([high, high], { ...plain, edge }).dice.filter((d) => d.out).length, 1, 'of two equal ones, one counts');
+    assert.equal(score([low], { ...plain, edge }).total, 4, 'one alone always counts');
+  }
   /** Whether these D20s make a natural 20 or 1. */
-  const natural = (advantage: boolean, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, advantage }).natural;
-  assert.deepEqual([natural(false, 5, 20), natural(true, 0, 20, 3), natural(true, 0, 1, 1)], [true, true, true]);
-  assert.deepEqual([natural(false, 1, 19), natural(true, 0, 1, 3), natural(false, 0, 20, 20)], [false, false, false]);
+  const natural = (edge: Edge, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, edge }).natural;
+  assert.deepEqual([natural(null, 5, 20), natural('advantage', 0, 20, 3), natural('advantage', 0, 1, 1), natural('disadvantage', 0, 1, 20)], [true, true, true, true]);
+  assert.deepEqual([natural(null, 1, 19), natural('advantage', 0, 1, 3), natural('disadvantage', 0, 20, 3), natural(null, 0, 20, 20)], [false, false, false, false]);
 });
 
-test('advantage throws a second D20 when there is one, and never more than six dice', () => {
-  assert.deepEqual(thrownSet(['d20', 'd6'], true), ['d20', 'd6', 'd20']);
-  assert.deepEqual(thrownSet(['d20', 'd6'], false), ['d20', 'd6']);
-  assert.deepEqual(thrownSet(['d6'], true), ['d6']);
+test('advantage and disadvantage throw a second D20 when there is one, and never more than six dice', () => {
+  assert.deepEqual(thrownSet(['d20', 'd6'], 'advantage'), ['d20', 'd6', 'd20']);
+  assert.deepEqual(thrownSet(['d20', 'd6'], 'disadvantage'), ['d20', 'd6', 'd20']);
+  assert.deepEqual(thrownSet(['d20', 'd6'], null), ['d20', 'd6']);
+  assert.deepEqual(thrownSet(['d6'], 'disadvantage'), ['d6']);
   assert.ok(!canHaveAdvantage(['d20', 'd20']) && !canHaveAdvantage(['d20', 'd6', 'd6', 'd6', 'd6', 'd6']));
-  assert.equal(thrownSet(['d20', 'd6', 'd6', 'd6', 'd6'], true).length, 6);
+  assert.equal(thrownSet(['d20', 'd6', 'd6', 'd6', 'd6'], 'advantage').length, 6);
 });
 
-test('a saved bonus and saved rolls are read back, and nonsense is left out', () => {
+test('a saved bonus, advantage and rolls are read back, and nonsense is left out', () => {
   assert.deepEqual(['5', '-20', '21', '1.5', 'x', null].map(readBonus), [5, -20, 0, 0, 0, 0]);
+  assert.deepEqual(['on', 'advantage', 'disadvantage', 'off', 'x', null].map(readEdge), ['advantage', 'advantage', 'disadvantage', null, null, null]);
   assert.deepEqual([signed(5), signed(-2), signed(0)], ['+5', '\u22122', '0']);
-  const roll = score([{ type: 'd20', number: 4 }, { type: 'd20', number: 20 }], { bonus: 3, advantage: true });
+  const roll = score([{ type: 'd20', number: 4 }, { type: 'd20', number: 20 }], { bonus: 3, edge: 'advantage' });
   assert.deepEqual(readPast(JSON.stringify([roll])), [roll]);
   assert.deepEqual([readPast(null), readPast('{'), readPast('{}')], [[], [], []]);
   assert.deepEqual(readPast(JSON.stringify([null, 3, { total: 3 }, { total: 3, dice: [{ type: '<b>', number: 3 }] }, { total: '3', dice: [] }, roll])), [roll]);
   let past = [roll];
   for (let i = 0; i < 30; i++) past = withRoll(past, { ...roll, total: i });
   assert.ok(past.length === MOST_PAST && past[0]!.total === 29, 'the newest first, the oldest gone');
+});
+
+test('a roll saved under a name is read back, and nonsense is left out', () => {
+  const sword: SavedRoll = { name: 'Sword attack', dice: ['d20'], bonus: 5, edge: 'advantage' };
+  const fire: SavedRoll = { name: '<b>Fire</b> & "ice"', dice: ['d6', 'd6'], bonus: -1, edge: null };
+  assert.deepEqual(readSaved(JSON.stringify([sword, fire])), [sword, fire]);
+  assert.deepEqual([readSaved(null), readSaved('{'), readSaved('{}')], [[], [], []]);
+  assert.deepEqual(readSaved(JSON.stringify([null, 3, { name: 'x' }, { ...sword, name: ' ' }, { ...sword, name: 7 }, { ...sword, dice: [] }, { ...sword, dice: ['d7'] }, { ...sword, dice: Array(7).fill('d6') }, fire])), [fire]);
+  assert.deepEqual(readSaved(JSON.stringify([{ ...fire, bonus: 99, edge: 'disadvantage' }])), [{ ...fire, bonus: 0 }], 'no advantage without a D20');
+  assert.deepEqual(readSaved(JSON.stringify([{ ...sword, edge: 'disadvantage' }]))[0]!.edge, 'disadvantage');
+  const old = [{ name: 'Sword attack', dice: ['d20'], bonus: 5, advantage: true }, { name: 'Plain', dice: ['d20'], bonus: 0, advantage: false }];
+  assert.deepEqual(readSaved(JSON.stringify(old)).map((r) => r.edge), ['advantage', null], 'saved before there was disadvantage');
+  assert.deepEqual([rollText(sword), rollText(fire)], ['D20 + 5 with advantage', '2D6 \u2212 1']);
+});
+
+test('saving under the same name replaces that roll, and a full list stays as it is', () => {
+  const roll: SavedRoll = { name: 'A', dice: ['d20'], bonus: 0, edge: null };
+  const two = withSaved(withSaved([], roll), { ...roll, name: 'B' });
+  assert.deepEqual(withSaved(two, { ...roll, bonus: 3 }).map((r) => `${r.name}${r.bonus}`), ['A3', 'B0']);
+  const full = Array.from({ length: MOST_SAVED }, (_, i) => ({ ...roll, name: String(i) }));
+  assert.equal(withSaved(full, roll), full);
+  assert.equal(withSaved(full, { ...roll, name: '4', bonus: 2 })[4]!.bonus, 2);
+  assert.equal(cleanName('  Sword \n\t attack '), 'Sword attack');
+  assert.equal([...cleanName('\u{1F5E1}'.repeat(50))].length, MOST_NAME, 'an emoji is not cut in half');
+});
+
+test('dice of a saved roll take the looks of the ones of their kind', () => {
+  assert.deepEqual(moveLooks(['d20', 'd6', 'd6'], ['tide', 'ember', 'reef'], ['d6', 'd6', 'd6', 'd20', 'd4'], 'confetti'), ['ember', 'reef', 'ember', 'tide', 'confetti']);
 });
 
 test('every die keeps its own look, and one without a look takes that of its kind or the usual one', () => {
@@ -419,6 +454,19 @@ test('a saved scenery that does not exist becomes the default, and every scenery
     for (const kind of id === 'default' ? (['small'] as const) : (['small', 'wide', 'huge', 'tall'] as const)) {
       assert.ok(existsSync(new URL(`../site/${sceneryPicture(id, kind)}`, import.meta.url)), `${id}, ${kind}`);
     }
+  }
+});
+
+test('every sound of a hit starts at once, never gets too loud, and has died away at the end', () => {
+  const random = seeded(12);
+  for (const id of Object.keys(KNOCKS) as KnockId[]) for (const pair of [false, true]) for (let i = 0; i < 8; i++) {
+    const samples = makeTake(id, pair, random);
+    /** The loudest sample of a part of it, as loud as the hardest hit plays it. */
+    const loudest = (from: number, to?: number) => samples.subarray(from, to).reduce((most, x) => Math.max(most, Math.abs(x)), 0) * KNOCKS[id].gain;
+    const most = loudest(0);
+    assert.ok(most > 0.05 && most < 1, `${id}: ${most}`);
+    assert.ok(loudest(0, 900) > most / 3, `${id} starts late`);
+    assert.ok(loudest(-400) < most / 100, `${id} is cut off`);
   }
 });
 
