@@ -792,7 +792,8 @@ export function makeTable(el: HTMLElement): Table {
     });
     t.dice.push({ type: h.type, design: h.design, place: h.place, roll: roll!, from: calm ? roll!.seconds : 0, start, grip: null });
     hush();
-    if (!calm) void sound.unlock().then((loud) => { if (loud && thrown === t && !hand) playSounds([roll!, ...rest.filter((r) => r.moved)], (performance.now() - start) / 1000); });
+    // (The sound may take a moment longer here than in throwDice, because the dice don't wait for it: it joins in where they are.)
+    if (!calm) void sound.unlock(1000).then((loud) => { if (loud && thrown === t && !hand && !live) playSounds([roll!, ...rest.filter((r) => r.moved)], (performance.now() - start) / 1000); });
     animate();
   }
 
