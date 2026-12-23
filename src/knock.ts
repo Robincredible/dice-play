@@ -17,18 +17,22 @@ interface Knock {
   bright: [soft: number, hard: number];
   /** How loud the click of two dice that hit each other is on this ground (1: as loud as anywhere). */
   pair: number;
-  /** Only for something soft and wet that the dice roll over: see addCloth. */
-  cloth?: Cloth;
+  /** Only for soft ground, such as a cloth or soil: see addSoft. */
+  soft?: Soft;
 }
 
-/** What a wet cloth adds to a hit. Times are in milliseconds. */
-interface Cloth {
+/** What soft ground adds to a hit. Times are in milliseconds. */
+interface Soft {
   /** How slowly a hit gets to its full volume. That takes away its click. */
   slow: number;
-  /** The dull pat of the cloth: a bit of noise, with only the pitches up to `high` (Hz) left. */
+  /** The dull pat of the ground: a bit of noise, with only the pitches up to `high` (Hz) left. */
   pat: [level: number, ms: number, high: number];
-  /** How loud the few tiny drops of water right behind the hit are. */
+  /** How loud the few tiny drops of water right behind the hit are (0: there are none). */
   drops: number;
+  /** The soil that crumbles right after the hit: how loud, how long it goes on, and roughly up to which pitch (Hz). */
+  crumbs?: { level: number; ms: number; high: number };
+  /** The highest pitch (Hz) that is left of two dice that hit each other. */
+  muffle: number;
 }
 
 /** The notes of a die, in bands from low (what it lands on) to high (the die itself): from and to (Hz), and how many notes. */
@@ -45,7 +49,13 @@ export const KNOCKS = {
   cloth: {
     gain: 0.334, tick: [0, 0.8], bright: [800, 2200], pair: 0.35,
     bands: [[0.572, 11], [1.376, 6], [1.345, 3], [0.003, 1.5], [0, 1], [0, 1]],
-    cloth: { slow: 2.5, pat: [0.9, 16, 900], drops: 0.14 },
+    soft: { slow: 2.5, pat: [0.9, 16, 900], drops: 0.14, muffle: 2200 },
+  },
+  /** Loose soil: a hit without a knock, that swells up softly and crumbles a little. Two dice are muffled here too. */
+  soil: {
+    gain: 0.472, tick: [0, 0.8], bright: [1700, 4200], pair: 0.3,
+    bands: [[0.136, 8], [1.515, 5], [0.985, 3.5], [0, 2], [0, 1], [0, 1]],
+    soft: { slow: 6, pat: [3, 11, 380], drops: 0, crumbs: { level: 2.98, ms: 24, high: 2800 }, muffle: 1900 },
   },
   /** A thick, solid piece of wood: low, muted and short. Two dice click more softly here too. */
   wood: {
@@ -77,8 +87,8 @@ function rise(i: number, slow: number): number {
   return slow ? 1 - Math.exp((-1000 * i) / (slow * RATE)) : 1;
 }
 
-/** Adds what a wet cloth does to a tap that starts at this sample: a dull pat, and four tiny drops of water right behind it. */
-function addCloth(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops }: Cloth, random: () => number) {
+/** Adds what soft ground does to a tap that starts at this sample: a dull pat, and right behind it a few tiny drops of water or crumbs of soil. */
+function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops, crumbs }: Soft, random: () => number) {
   // The pat is noise that is smoothed twice, so only the dull part is left. That takes a lot of its volume, so it starts louder.
   const follow = 1 - Math.exp((-2 * Math.PI * high) / RATE);
   const patFade = Math.exp(-1000 / (ms * RATE));
@@ -90,12 +100,29 @@ function addCloth(samples: Float32Array, start: number, hard: number, { slow, pa
     samples[start + i]! += a * twice * rise(i, slow);
   }
   const dropFade = Math.exp(-1000 / (2.2 * RATE));
-  for (let n = 0; n < 4; n++) {
+  for (let n = 0; drops && n < 4; n++) {
     const at = start + Math.round((0.004 + random() * 0.026) * RATE);
     const turn = (2 * Math.PI * (700 + random() * 1100)) / RATE;
     // A drop is a note that goes up in pitch, like a bubble.
     for (let i = 0, a = drops * hard * (0.4 + random()); i < 0.012 * RATE; i++, a *= dropFade) {
       samples[at + i]! += a * Math.sin(turn * i * (1 + i / (0.03 * RATE))) * Math.min(1, i / 20);
+    }
+  }
+  // Crumbling soil is many tiny grains, most of them right after the hit, each a bit of noise that is brighter or duller than the next.
+  for (let n = 0; crumbs && n < 36; n++) {
+    const late = random() ** 1.5 * crumbs.ms; // (most of them at once, none after `ms`)
+    const at = start + Math.round((0.002 * RATE) + (late * RATE) / 1000);
+    const high = 1 - Math.exp((-2 * Math.PI * crumbs.high * (0.35 + random())) / RATE);
+    const grainFade = Math.exp(-1000 / ((0.5 + random() * 1.3) * RATE));
+    let once = 0;
+    let twice = 0;
+    let dull = 0;
+    // (A few grains are much louder than the rest: that's what makes it crumble instead of hiss.)
+    for (let i = 0, a = crumbs.level * hard * (0.2 + random() ** 2) * (1 - (0.9 * late) / crumbs.ms) * rise(at - start, slow); a > 1e-4 && at + i < samples.length; i++, a *= grainFade) {
+      once += high * (random() * 2 - 1 - once);
+      twice += high * (once - twice);
+      dull += 0.08 * (twice - dull); // (the low part, which the pat has already)
+      samples[at + i]! += a * (twice - dull) * Math.min(1, i / 12);
     }
   }
 }
@@ -104,8 +131,9 @@ function addCloth(samples: Float32Array, start: number, hard: number, { slow, pa
 export function makeTake(id: KnockId, pair: boolean, random: () => number = Math.random): Float32Array<ArrayBuffer> {
   const k: Knock = KNOCKS[id];
   // When the die taps, and how hard: the hit itself, and often the next corner right behind it.
+  // (Not on soil: there it sounds like an echo.)
   const taps: [at: number, level: number][] = [[0, 1]];
-  if (random() < 0.6) taps.push([0.005 + random() * 0.009, 0.3 + random() * 0.4]);
+  if (!k.soft?.crumbs && random() < 0.6) taps.push([0.005 + random() * 0.009, 0.3 + random() * 0.4]);
   const samples = new Float32Array(Math.ceil(RATE * 0.22));
   /** By how much a sound gets softer with each sample, if it dies away in about so many milliseconds. */
   const fade = (ms: number) => Math.exp(-1000 / (ms * RATE));
@@ -126,13 +154,13 @@ export function makeTake(id: KnockId, pair: boolean, random: () => number = Math
         const spot = (n + 0.5 + 0.42 * Math.sin(7.3 * n + 3.1 * b + 1)) / notes;
         const turn = (2 * Math.PI * from * (to / from) ** spot * size * (0.99 + random() * 0.02)) / RATE;
         const softer = fade(ms * (0.6 + random() * 0.8));
-        // (Through a cloth the hits are more alike: only a few notes are left of them, so one weak note would be a weak hit.)
-        const level = k.cloth ? (0.55 + random() * 0.45) * (random() < 0.5 ? -1 : 1) * 1.25 : (random() * 2 - 1) * 1.7;
+        // (On soft ground the hits are more alike: only a few notes are left of them, so one weak note would be a weak hit.)
+        const level = k.soft ? (0.55 + random() * 0.45) * (random() < 0.5 ? -1 : 1) * 1.25 : (random() * 2 - 1) * 1.7;
         let a = (loud * hard * level) / Math.sqrt(notes);
-        for (let i = start; i < samples.length && Math.abs(a) > 5e-5; i++, a *= softer) samples[i]! += a * Math.sin(turn * (i - start)) * rise(i - start, k.cloth?.slow ?? 0);
+        for (let i = start; i < samples.length && Math.abs(a) > 5e-5; i++, a *= softer) samples[i]! += a * Math.sin(turn * (i - start)) * rise(i - start, k.soft?.slow ?? 0);
       }
     });
-    if (k.cloth) addCloth(samples, start, hard, k.cloth, random);
+    if (k.soft) addSoft(samples, start, hard, k.soft, random);
   }
   // The notes sometimes add up to more than a speaker can play, which would crackle: then all of it is made softer.
   const loudest = samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0) * k.gain;
@@ -182,8 +210,8 @@ export function playHit(c: AudioContext, out: AudioNode, at: number, h: Impact, 
   const tone = c.createBiquadFilter();
   tone.type = 'lowpass';
   tone.Q.value = 0.5;
-  // (A cloth also muffles two dice that hit each other: nothing above its own highest pitch is left of them.)
-  tone.frequency.value = h.dice && ground.cloth ? ground.bright[1] : k.bright[0] * (k.bright[1] / k.bright[0]) ** h.force;
+  // (Soft ground also muffles two dice that hit each other: little above `muffle` is left of them.)
+  tone.frequency.value = h.dice && ground.soft ? ground.soft.muffle : k.bright[0] * (k.bright[1] / k.bright[0]) ** h.force;
   const volume = c.createGain();
   volume.gain.value = k.gain * h.force ** 1.15 * (h.dice ? ground.pair : 1);
   const pan = c.createStereoPanner();

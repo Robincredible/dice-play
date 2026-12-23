@@ -9,7 +9,7 @@ export const SCENERIES = [
   { id: 'default', name: 'Default', edge: '#190f27', knock: 'cloth' },
   { id: 'map', name: 'Map', edge: '#906033', knock: 'cloth' },
   { id: 'forest', name: 'Forest', edge: '#154031', knock: 'earth' },
-  { id: 'town', name: 'Town', edge: '#34202d', knock: 'stone' },
+  { id: 'town', name: 'Town', edge: '#34202d', knock: 'soil' },
   { id: 'dungeon', name: 'Dungeon', edge: '#1d1819', knock: 'stone' },
   { id: 'temple', name: 'Temple', edge: '#312b24', knock: 'stone' },
   { id: 'table', name: 'Table', edge: '#322117', knock: 'wood' },
