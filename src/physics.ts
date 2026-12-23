@@ -318,7 +318,7 @@ const QUIET = 24; // a die that hardly moves for this many steps has stopped
 export interface Wall { nx: number; nz: number; far: number }
 
 /** A random rotation where every way up is equally likely, which is what makes the die fair. */
-function randomRotation(random: () => number): Quat {
+export function randomRotation(random: () => number): Quat {
   const [a, b, c] = [random(), random() * 2 * Math.PI, random() * 2 * Math.PI];
   return [Math.sqrt(1 - a) * Math.sin(b), Math.sqrt(1 - a) * Math.cos(b), Math.sqrt(a) * Math.sin(c), Math.sqrt(a) * Math.cos(c)];
 }
@@ -360,6 +360,9 @@ export interface Body {
   moved: boolean;
   /** Which way gravity pulls it, and how hard (straight down, unless the table is tilted: see tumble.ts). */
   pull: Vec3;
+  /** How strong the table's friction is, and how fast a die that lies on it may slide along all the same (0 for a level table). */
+  grip: number;
+  creep: { x: number; z: number };
 }
 
 /** Where two dice touch: the direction from a to b, how deep they are in each other, and the place. */
@@ -476,9 +479,10 @@ export function shove(b: Body, r: Vec3, n: Vec3, push: number) {
 /** How fast the point at `r` of a die moves. */
 export const speedAt = (b: Body, r: Vec3): Vec3 => (b.rests ? [0, 0, 0] : addScaled(b.vel, cross(b.spin, r), 1));
 
-/** Slows the sliding of a die's corner over the table, by at most `most`. */
+/** Slows the sliding of a die's corner over the table, by at most `most`. (On a tilted table until it only creeps down.) */
 function rubTable(b: Body, r: Vec3, most: number) {
-  const s = speedAt(b, r);
+  const [sx, , sz] = speedAt(b, r);
+  const s: Vec3 = [sx - b.creep.x, 0, sz - b.creep.z];
   const slide = Math.hypot(s[0], s[2]);
   if (slide < 1e-6) return;
   const back: Vec3 = [-s[0] / slide, 0, -s[2] / slide];
@@ -489,7 +493,7 @@ function rubTable(b: Body, r: Vec3, most: number) {
 export const makeBody = ({ shape, start, lying = false }: Player): Body => ({
   shape, lying, rests: lying, pos: start.position, vel: start.velocity, rot: start.rotation, spin: start.spin,
   corners: shape.corners.map((c) => rotate(start.rotation, c)),
-  still: 0, coming: true, leaning: 0, path: [], end: 0, impacts: [], touches: 0, moved: !lying, pull: [0, -GRAVITY, 0],
+  still: 0, coming: true, leaning: 0, path: [], end: 0, impacts: [], touches: 0, moved: !lying, pull: [0, -GRAVITY, 0], grip: GRIP, creep: { x: 0, z: 0 },
 });
 /** Every two of these dice. */
 export const pairUp = (bodies: Body[]): Pair[] => bodies.flatMap((a, k) => bodies.slice(k + 1).map((b) => ({ a, b, gap: null })));
@@ -548,8 +552,8 @@ export function stepAll(bodies: Body[], all: Pair[], walls: Wall[], now: number)
       shove(c.b, c.r, UP, push - c.push);
       hits.set(c.b, (hits.get(c.b) || 0) + push - c.push);
       c.push = push;
-      // Sideways: friction slows the corner's sliding, by at most GRIP times the push up.
-      rubTable(c.b, c.r, (GRIP * c.push) / 2);
+      // Sideways: friction slows the corner's sliding, by at most its grip times the push up.
+      rubTable(c.b, c.r, (c.b.grip * c.push) / 2);
     }
     for (const p of pairs) {
       const { a, b, n, ra, rb } = p;

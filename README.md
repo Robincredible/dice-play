@@ -25,7 +25,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card |
 | Roll with advantage | Press "Advantage" on the card. It needs exactly one D20 among your dice, and room for a second |
 | Shake to roll (phone or tablet) | Press "Shake" on the card once, then shake. The browser may ask if the page can use the motion sensor |
-| Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone and they roll to the lower side, or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
+| Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone: a little, and they slide to the lower side; more, and they tumble there (a round D20 sooner than a D6), or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
@@ -55,7 +55,7 @@ A roll goes through the files in this order:
 1. `src/main.ts` starts the page and hears the key press.
 2. `src/table.ts` is the middle of it all. It asks for a roll of the chosen dice, plays it back, shows the result card, and handles grabbing.
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
-   With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. To keep that fair, a die that gets going makes an extra turn, drawn at random, that puts its numbers on other sides.
+   With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. Nothing but gravity, the table and the other dice moves them. It's fair because dice that were held up close first fall down turning at random, before any tilt can work on them.
 4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
 5. `src/sound.ts` makes a click for every hit. There are no sound files.
 
