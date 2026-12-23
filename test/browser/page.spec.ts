@@ -247,3 +247,40 @@ test('hide the controls and bring them back', async ({ page }) => {
 
   expect(problems).toEqual([]);
 });
+
+test('a first visit: read the help, switch the sound off, choose dice before the first roll, and hurry them', async ({ page }) => {
+  const problems = await open(page);
+  const help = page.getByRole('button', { name: 'Help and sound' });
+  const sound = page.getByRole('switch', { name: 'Sound' });
+
+  await test.step('the help, with the switch for the sound, which is remembered', async () => {
+    await help.click();
+    await expect(page.getByRole('heading', { name: 'How to play' })).toBeVisible();
+    await expect(sound).toBeChecked();
+    await sound.click();
+    await expect(sound).not.toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(sound).toBeHidden();
+    await page.reload();
+    await help.click();
+    await expect(sound).not.toBeChecked();
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('choose dice first', async () => {
+    await page.getByRole('button', { name: 'Choose dice' }).click();
+    await page.getByRole('button', { name: 'Add a D6' }).click();
+    await expect(page.locator('.dice-past li')).toHaveCount(0); // (nothing was rolled for it)
+  });
+
+  await test.step('hurry the dice: it stays one roll', async () => {
+    await page.getByRole('button', { name: 'Roll D20 + D6' }).click();
+    await page.waitForTimeout(800);
+    await page.locator('#table').click({ position: { x: 5, y: 300 } });
+    await expect(page.locator('.dice-card.on .dice-said')).toBeVisible();
+    const rolls = await page.evaluate(() => JSON.parse(localStorage.getItem('polydice-goblin.rolls')!).length);
+    expect(rolls).toBe(1);
+  });
+
+  expect(problems).toEqual([]);
+});

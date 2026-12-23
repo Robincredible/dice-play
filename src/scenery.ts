@@ -46,7 +46,7 @@ export function makeScenery(el: HTMLElement, room: HTMLElement, shows: (id: Scen
     <div id="scenery-list" role="group" aria-label="Scenery" hidden>${SCENERIES.map((s) => `
       <button type="button" data-scenery="${s.id}"><img alt="" draggable="false" width="96" height="60"><span>${s.name}</span></button>`).join('')}
       <p role="status" hidden></p></div>`;
-  el.insertBefore(box, el.querySelector('.dice-hide')); // (beside the eye, also for the Tab key)
+  el.insertBefore(box, el.querySelector('.help')); // (beside the question mark and the eye, also for the Tab key)
   const open = box.querySelector<HTMLButtonElement>('.scenery-open')!;
   const panel = box.querySelector<HTMLElement>('#scenery-list')!;
   const problem = box.querySelector('p')!;

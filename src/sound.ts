@@ -15,6 +15,8 @@ const GIVE_UP = 1000;
 
 /** The sounds of the dice. */
 export interface DiceSound {
+  /** Makes everything silent, or lets it be heard again. */
+  mute(on: boolean): void;
   /** Gets sound ready; call it right in the click or key press (browsers only allow sound then). Says whether sound works, after at most `wait` milliseconds (a fifth of a second if you don't say). */
   unlock(wait?: number): Promise<boolean>;
   /** Plays the hits, the first of them `from` seconds into the roll. Volume 0 to 1. Gives a function that stops the ones still to come. */
@@ -36,6 +38,7 @@ export function makeDiceSound(): DiceSound {
   let isWet: ((h: Impact) => boolean) | null = null;
   let hasFire = false;
   let out: GainNode | null = null; // every sound goes through this one, so all of them can be cut off at once
+  let silent = false; // somebody switched the sound off
   let asked = 0; // since when we are waiting for sound to come back (0: we aren't)
   let seen = { clock: -1, at: 0 }; // what the sound clock said, and when that was
 
@@ -52,6 +55,7 @@ export function makeDiceSound(): DiceSound {
   function cutOff() {
     out?.disconnect();
     out = ctx!.createGain();
+    out.gain.value = silent ? 0 : 1;
     out.connect(ctx!.destination);
   }
 
@@ -93,6 +97,11 @@ export function makeDiceSound(): DiceSound {
   for (const press of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(press, () => wake(true), true);
 
   return {
+    /** (Sounds go on without being heard, so switching it on in the middle of a roll works too.) */
+    mute(on) {
+      silent = on;
+      if (out) out.gain.value = on ? 0 : 1;
+    },
     /** Opens the sound device the first time, and wakes it if the browser put it to sleep. */
     async unlock(wait = 200) {
       try {

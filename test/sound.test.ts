@@ -16,6 +16,7 @@ let opened: PretendSound[] = [];
 let allowed = true; // whether sound may start now (Safari: only in a press)
 let broken = false; // whether the sound device that is open never comes back
 let started = 0; // how many sounds were started
+let volumes: { value: number }[] = []; // every volume that was made
 
 /** Does nothing. */
 const nothing = () => {};
@@ -33,7 +34,8 @@ class PretendSound {
   destination = {};
   onstatechange: (() => void) | null = null;
   dead = false;
-  createGain = part;
+  /** Makes a volume. The first one is what all sound goes through. */
+  createGain = () => { const made = part() as { gain: { value: number } }; volumes.push(made.gain); return made; };
   createStereoPanner = part;
   createBufferSource = part;
   createBiquadFilter = part;
@@ -83,7 +85,7 @@ function comeBack() {
 const touch = (what: string) => page.dispatchEvent(new Event(what));
 
 beforeEach(() => {
-  [opened, allowed, broken, started] = [[], true, false, 0];
+  [opened, allowed, broken, started, volumes] = [[], true, false, 0, []];
   page = new Page();
   Object.assign(globalThis, { document: page, window: new EventTarget(), AudioContext: PretendSound, AudioBuffer: PretendBuffer });
 });
@@ -159,4 +161,15 @@ test('hits of a roll from before you left are not heard late', async () => {
   const before = started;
   await wait(1000);
   assert.equal(started, before);
+});
+
+test('switched off, nothing is heard, also right after the page opens, until it is switched on again', async () => {
+  const sound = makeDiceSound();
+  sound.mute(true); // (remembered from the last visit: before any sound was opened)
+  assert.equal(await sound.unlock(), true);
+  assert.equal(volumes[0]!.value, 0);
+  sound.mute(false);
+  assert.equal(volumes[0]!.value, 1);
+  sound.mute(true);
+  assert.equal(volumes[0]!.value, 0);
 });
