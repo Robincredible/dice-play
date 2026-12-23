@@ -29,9 +29,10 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Let gravity move the dice (phone or tablet) | Press "Gravity" on the card once. The dice drop to the table; from then on tilt the phone: a little, and they slide to the lower side; more, and they tumble there (a round D20 sooner than a D6), or flick it and they fly off that way. When they lie still again, that is a new roll. Held as it is, or laid flat, nothing moves |
 | Save a roll, and roll it with one press | Choose the dice, bonus and advantage or disadvantage on the card, press "Saved rolls" in the corner, type a name and press "Save". From then on, press its name in that list to roll it, or the cross to delete it. The same name again replaces it |
 | Change the background | Press "Scenery" in the upper right corner and choose one |
+| Hide the controls, so only the dice, the scenery and the result are left | Press the eye in the upper right corner (lower left on a phone on its side). Tap a die to roll again. "Show" or the Escape key brings everything back |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list |
 
-Your dice, their looks, scenery, extras, recent rolls and saved rolls are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
+Your dice, their looks, scenery, extras, recent rolls, saved rolls and whether the controls are hidden are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
 
 ## Run it on your computer
 
@@ -46,7 +47,7 @@ Then open http://localhost:4321. After changing something in `src`, stop it with
 
 `npm test` checks the types, the dice's fairness, and that every function has a comment.
 
-`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look, changes the scenery and saves a roll. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
+`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look, changes the scenery, saves a roll and hides the controls. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
 
 Want to change something, or make your own version? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
@@ -67,6 +68,7 @@ A roll goes through the files in this order:
 | `src/moment.ts` | The chime for a natural 20 and the sad thud for a natural 1 |
 | `src/history.ts` | The list of recent rolls |
 | `src/saved.ts` | The list of rolls saved under a name |
+| `src/hide.ts` | The button that hides all controls and brings them back |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
 | `src/scenery.ts` | The choice of background, with the matching sound of the dice and colour of an iPhone's status bar |

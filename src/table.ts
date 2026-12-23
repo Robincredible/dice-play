@@ -3,11 +3,12 @@
 // card also has the dice to roll next, a bonus, advantage or disadvantage, and the looks to pick from, for all dice or
 // for each one its own; all of it is remembered in this browser.
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
-// draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, shaking a phone in shake.ts,
+// draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, hiding the controls in hide.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, rollText, score, sideText, signed, thrownSet, type Choice, type Edge } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
+import { makeHide } from './hide.js';
 import { eachDie, makeHistory } from './history.js';
 import { growth } from './pixels.js';
 import { makeSaved } from './saved.js';
@@ -108,6 +109,7 @@ export function makeTable(el: HTMLElement): Table {
   el.append(corner);
   const past = makeHistory(corner, () => refit());
   const saved = makeSaved(corner, { chosen: myChoice, roll: (choice) => roll(choice), moved: () => refit() });
+  const hide = makeHide(el, () => refit());
   const smooth = makeSmooth(MOST_DICE);
   const cards = document.createElement('div');
   cards.className = 'dice-cards';
@@ -713,9 +715,10 @@ export function makeTable(el: HTMLElement): Table {
     animate();
   }
 
-  /** The card without a roll: dice lying there stay as they are. */
+  /** The card without a roll: dice lying there stay as they are. Hidden controls come back, because this card is nothing else. */
   function choose() {
     if (busy) return;
+    hide.show();
     thrown ||= { dice: [], landed: true, rolled: false, card: null };
     if (!thrown.card) makeCard('<div class="dice-said"><span>Your dice</span></div>', thrown);
     animate();

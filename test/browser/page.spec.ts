@@ -1,5 +1,5 @@
 // The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result (also with disadvantage), and
-// changes the look and the scenery, and saves a roll. The rules of the dice are tested in dice.test.ts; this is only about the page.
+// changes the look and the scenery, saves a roll and hides the controls. The rules of the dice are tested in dice.test.ts; this is only about the page.
 // It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -29,7 +29,7 @@ async function picture(page: Page, what: 'dice' | 'nothing') {
   return last;
 }
 
-test('a visitor can roll the dice, change their look and the scenery, and save a roll', async ({ page, isMobile }) => {
+test('a visitor can roll the dice, change their look and the scenery, save a roll, and hide the controls', async ({ page, isMobile }) => {
   // Everything the browser complains about: errors in the code, and files that don't load.
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(String(e)));
@@ -112,6 +112,22 @@ test('a visitor can roll the dice, change their look and the scenery, and save a
     await expect(list.locator('li')).toHaveCount(0);
     await list.getByRole('button', { name: 'Undo' }).click();
     await expect(list.locator('li')).toHaveCount(1);
+  });
+
+  await test.step('hide the controls, roll by tapping the die, and bring them back', async () => {
+    const controls = [page.getByRole('button', { name: 'Recent rolls' }), page.getByRole('button', { name: 'Saved rolls' }), page.getByRole('button', { name: 'Scenery' }), page.locator('.dice-choose')];
+    await page.getByRole('button', { name: 'Hide the controls' }).click();
+    for (const x of controls) await expect(x).toBeHidden();
+    await expect(page.locator('.dice-said')).toBeVisible();
+    await page.locator('.dice-grip').first().click();
+    await expect(page.locator('.dice-said')).toHaveCount(0);
+    await result(page);
+    await expect(page.locator('.dice-choose')).toBeHidden();
+    await page.reload(); // (it's remembered)
+    await page.getByRole('button', { name: 'Tap to roll' }).waitFor();
+    await expect(controls[0]!).toBeHidden();
+    await page.getByRole('button', { name: 'Show the controls' }).click();
+    for (const x of controls.slice(0, 3)) await expect(x).toBeVisible();
   });
 
   expect(problems).toEqual([]);
