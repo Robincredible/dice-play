@@ -7,8 +7,8 @@ import { DICE_TYPES, readPast, sideText, signed, withRoll, type Result } from '.
 const PAST_KEY = 'polydice-goblin.rolls';
 /** Where it's kept that somebody closed the list on a wide page. */
 const CLOSED_KEY = 'polydice-goblin.rolls-closed';
-/** Whether there is room for the list beside the dice (as wide as where the card goes to the side, see styles.css). */
-const wide = () => matchMedia('(min-width: 901px)').matches;
+/** Whether there is room for a list beside the dice (as wide as where the card goes to the side, see styles.css). */
+export const wide = () => matchMedia('(min-width: 901px)').matches;
 
 /** The list and its button on the page. */
 export interface History {
@@ -27,14 +27,14 @@ export function eachDie(r: Result): string {
   return dice.join('') + (r.bonus ? `<span>Bonus <b>${signed(r.bonus)}</b></span>` : '');
 }
 
-/** Puts the button and the list in an element that fills the page. `moved` runs when the list opens or closes. */
-export function makeHistory(el: HTMLElement, moved: () => void): History {
+/** Puts the button and the list in the corner of the page, which it shares with the saved rolls (saved.ts). `moved` runs when the list opens or closes. */
+export function makeHistory(corner: HTMLElement, moved: () => void): History {
   const box = document.createElement('div');
   box.className = 'dice-past';
   box.innerHTML = `
-    <button type="button" class="dice-past-open" aria-expanded="false" aria-controls="dice-past-list">Recent rolls</button>
+    <button type="button" class="dice-past-open" aria-label="Recent rolls" aria-expanded="false" aria-controls="dice-past-list">Recent<span> rolls</span></button>
     <div id="dice-past-list" hidden><ol></ol><p>No rolls yet.</p><button type="button" class="dice-past-clear">Clear</button></div>`;
-  el.append(box);
+  corner.append(box);
   const open = box.querySelector<HTMLButtonElement>('.dice-past-open')!;
   const panel = box.querySelector<HTMLElement>('#dice-past-list')!;
   const list = box.querySelector('ol')!;
@@ -86,6 +86,6 @@ export function makeHistory(el: HTMLElement, moved: () => void): History {
       if (!panel.hidden) show();
     },
     /** Measures the list as it is now. */
-    edge: () => (wide() && !panel.hidden ? panel.getBoundingClientRect().right - el.getBoundingClientRect().left : 0),
+    edge: () => (wide() && !panel.hidden ? panel.getBoundingClientRect().right : 0),
   };
 }
