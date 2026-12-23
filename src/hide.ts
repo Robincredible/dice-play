@@ -1,6 +1,5 @@
-// The button with the eye: hides everything there is to press, so only the dice, the scenery and the result are left, and
-// brings it all back. It stays in its place itself, or nobody would find the way back. Dice still roll by a tap on them, a key,
-// or a shake. The choice is remembered in this browser. (What gets hidden is in styles.css, under .bare.)
+// The button with the eye: hides the controls, so only the dice, the scenery and the result with its button to roll are left,
+// and brings them all back. It stays in its place itself, or nobody would find the way back. The choice is remembered in this browser. (What gets hidden is in styles.css, under .bare.)
 
 /** Where it's kept that the controls are hidden. */
 const HIDE_KEY = 'polydice-goblin.controls-hidden';

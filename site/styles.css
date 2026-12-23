@@ -193,14 +193,15 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .scenery [aria-pressed="true"] img, .scenery [aria-pressed="true"]:hover img { box-shadow: 0 0 0 calc(2 * var(--px)) #fff; }
 .scenery [aria-pressed="false"] span { opacity: .75; }
 .scenery p { grid-column: 1 / -1; margin: 0; font-weight: 400; }
-/* ---- The eye in the upper right corner (src/hide.ts) hides all controls. Only the eye itself is left then, with the word "Show". */
+/* ---- The eye in the upper right corner (src/hide.ts) hides all controls. The eye itself is left then, with the word "Show", and the button to roll. */
 .dice-hide { position: absolute; z-index: 4; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); display: flex; justify-content: center; align-items: center; gap: calc(6 * var(--px)); min-width: calc(36 * var(--px)); height: calc(32 * var(--px)); padding: 0 calc(8 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-size: calc(13 * var(--px)); font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .dice-hide:hover { border-color: rgba(255, 255, 255, .5); }
 .dice-hide svg { width: calc(18 * var(--px)); height: calc(18 * var(--px)); }
 #table:not(.bare) .dice-hide span, .bare .dice-hide .line { display: none; }
 .bare .dice-hide { padding: 0 calc(12 * var(--px)) 0 calc(10 * var(--px)); }
-/* (A card without a result has nothing left to show.) */
-.bare .dice-corner, .bare .scenery, .bare .dice-choose, .bare .dice-card:not(:has(.dice-said b)) { display: none; }
+.bare .dice-corner, .bare .scenery, .bare .dice-choose > :not(.dice-do), .bare .dice-choose .dice-more, .bare .dice-what { display: none; }
+/* (The button to roll only says "Roll" there, and is a bit bigger: it's the one people keep pressing.) */
+.bare .dice-choose .dice-go { padding: calc(8 * var(--px)) calc(28 * var(--px)); font-size: calc(15 * var(--px)); }
 @media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
 /* On a phone on its side the card is as high as the screen, so while it's there the button stands beside the two in the other corner. Those get
    shorter names, so all three fit next to the card. */
@@ -234,7 +235,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .looks-open .dice-more svg { transform: rotate(180deg); }
   .dice-choose:not(.looks-open) .dice-looks { display: none; }
 }
-@media (max-width: 400px) { .dice-go span { display: none; } }
+@media (max-width: 400px) { .dice-what span { display: none; } }
 /* (On the narrowest phones the four buttons along the top only fit with the shorter names.) */
 @media (max-width: 350px) { .dice-corner > div > button > span { display: none; } }
 @media (max-width: 640px) { .dice-said b { font-size: 34px; } .dice-said span { font-size: 15px; } }
