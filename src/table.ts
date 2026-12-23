@@ -8,6 +8,7 @@
 import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Impact, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, resultText, rollText, score, sideText, signed, thrownSet, type Choice, type Edge, type SavedRoll } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
+import { makeHelp } from './help.js';
 import { makeHide } from './hide.js';
 import { eachDie, makeHistory } from './history.js';
 import { growth } from './pixels.js';
@@ -38,11 +39,14 @@ const CLOSE = 0.74;
 const FLYING = 1200;
 /** Right after a roll, a tap on a die does nothing for so long (milliseconds): it may be meant for the die that still rolled, and would throw the result away. */
 const TOO_SOON = 500;
+/** Rolling dice can be hurried from so long after the start (milliseconds), so a double tap on Roll doesn't take the roll away. */
+const HURRY = 500;
 /** How fast the bonus goes on while its button is held: when it starts, and the time between steps (milliseconds). */
 const HOLD = 450;
 const STEP = 90;
 /** How long the card explains why a press did nothing (milliseconds). */
 const EXPLAIN = 3500;
+const EXPLAIN_LONG = 12000; // (for more than a few words)
 /** A die gets into the flames of a fire when it's lower than this over the table (also in the hand), and the same die is heard there again after so long (milliseconds). */
 const LOW = 3;
 const AGAIN = 400;
@@ -56,7 +60,7 @@ const MIDDLE: Spot = { x: 0, y: 0 };
 
 /** What the page can do with the table. */
 export interface Table {
-  /** Throws the chosen dice (unless they're still rolling). */
+  /** Throws the chosen dice, or hurries them if they're still rolling. */
   roll(): void;
   /** Opens the card to choose dice from, without rolling. */
   choose(): void;
@@ -89,6 +93,8 @@ const LOOKS_KEY = 'polydice-goblin.looks';
 const SET_KEY = 'polydice-goblin.dice';
 const BONUS_KEY = 'polydice-goblin.bonus';
 const EDGE_KEY = 'polydice-goblin.advantage';
+/** Where it's kept that somebody switched the sound off. */
+const SOUND_KEY = 'polydice-goblin.sound';
 /** The look picked last, which a new kind of die gets. Before the first choice: Confetti. */
 const myDesign = () => designById(localStorage.getItem(DESIGN_KEY) || 'confetti');
 /** The chosen dice. Before the first choice: one D20. */
@@ -123,6 +129,16 @@ export function makeTable(el: HTMLElement): Table {
   el.append(corner);
   const past = makeHistory(corner, () => refit());
   const saved = makeSaved(corner, { chosen: myChoice, roll: (choice) => roll(choice), moved: () => refit() });
+  sound.mute(localStorage.getItem(SOUND_KEY) === 'off');
+  makeHelp(el, {
+    on: () => localStorage.getItem(SOUND_KEY) !== 'off',
+    /** (On is how it starts, so only off is kept.) */
+    turn(on) {
+      if (on) localStorage.removeItem(SOUND_KEY);
+      else localStorage.setItem(SOUND_KEY, 'off');
+      sound.mute(!on);
+    },
+  });
   const hide = makeHide(el, () => refit());
   const smooth = makeSmooth(MOST_DICE);
   const cards = document.createElement('div');
@@ -138,7 +154,7 @@ export function makeTable(el: HTMLElement): Table {
   let thrown: Throw | null = null;
   let hand: Hand | null = null;
   let live: Live | null = null; // only while dice follow the phone
-  let hint: HTMLElement | null = null; // "Tap to roll", until the first roll
+  let hint: HTMLElement | null = null; // what to do, until the first roll
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let atKeys = false; // the button for this roll was pressed with a key, so the next one gets the focus
   let landedAt = -TOO_SOON; // when the last roll was finished
@@ -196,7 +212,7 @@ export function makeTable(el: HTMLElement): Table {
   /** How far down the buttons along the top of the page reach between two places from left to right, in pixels. 0 when there are none. */
   function roof(from: number, to: number): number {
     const box = el.getBoundingClientRect();
-    return Math.max(0, ...[...el.querySelectorAll('.dice-past-open, .dice-saved > button, .scenery-open, .dice-hide')].map((b) => {
+    return Math.max(0, ...[...el.querySelectorAll('.dice-past-open, .dice-saved > button, .scenery-open, .help-open, .dice-hide')].map((b) => {
       const { left, right, top, bottom, height } = b.getBoundingClientRect();
       return height && top - box.top < el.clientHeight / 4 && left - box.left < to && right - box.left > from ? bottom - box.top : 0;
     }));
@@ -217,7 +233,7 @@ export function makeTable(el: HTMLElement): Table {
       .map((cols) => ({ cols, cell: Math.min(wide / cols, high / Math.ceil(n / cols), (h * CLOSE) / 0.88) }))
       .reduce((a, b) => (b.cell > a.cell + 0.5 ? b : a));
     const beside = left > top; // (more room next to the card than above it)
-    // (On a phone on its side the eye is in the lower left corner.)
+    // (On a phone on its side the eye is in the lower left corner, with the question mark over it.)
     const eye = el.querySelector('.dice-hide')!.getBoundingClientRect();
     const from = Math.max(past.edge(), saved.edge(), beside && eye.top - box.top > h / 2 ? eye.right - box.left - 4 : 0) + 12;
     /** The dice in all the room below `lid`: where their middle is, how many there are in a row and how big they get. */
@@ -399,12 +415,19 @@ export function makeTable(el: HTMLElement): Table {
 
   // ---- The hint
 
-  /** Shows "Tap to roll" under the dice that lie ready. It's a real button, so it can also be tapped itself, and reached with the Tab key or a screen reader. */
+  /** Shows under the dice that lie ready what to do with them, and a button to choose others first. The first line is a real button too, so it can also be tapped itself, and reached with the Tab key or a screen reader. */
   function showHint() {
-    hint = document.createElement('button');
+    hint?.remove();
+    hint = document.createElement('div');
     hint.className = 'dice-hint';
-    hint.textContent = 'Tap to roll';
-    hint.onclick = () => roll();
+    hint.innerHTML = '<button type="button">Tap to roll, or grab and throw</button><button type="button" class="dice-first">Choose dice</button>';
+    const [go, others] = hint.querySelectorAll('button');
+    go!.onclick = () => roll();
+    others!.onclick = () => {
+      const keys = others!.matches(':focus-visible');
+      choose();
+      if (keys) thrown?.card?.querySelector<HTMLElement>('[data-add]')?.focus();
+    };
     el.append(hint);
     fitHint();
   }
@@ -539,10 +562,10 @@ export function makeTable(el: HTMLElement): Table {
     const why = box.querySelector<HTMLElement>('.dice-why')!;
     let whyTimer: ReturnType<typeof setTimeout> | undefined;
     /** Says for a moment on the card why a press did nothing. */
-    const explain = (text = '') => {
+    const explain = (text = '', time = EXPLAIN) => {
       clearTimeout(whyTimer);
       why.textContent = text;
-      if (text) whyTimer = setTimeout(explain, EXPLAIN);
+      if (text) whyTimer = setTimeout(explain, time);
     };
     /** Makes the bonus one higher or lower, and says whether that could be. */
     const step = (by: number) => {
@@ -638,7 +661,7 @@ export function makeTable(el: HTMLElement): Table {
         const [label, want] = [sensor === shake ? 'Shake' : 'Gravity', !sensor.on()];
         if (want) void sound.unlock(); // (tilting is no tap, so the sound has to be allowed now)
         // (Asked right in this tap, as an iPhone wants it. The answer may take a while.)
-        void sensor.turn(want).then((on) => { button.textContent = want && !on ? `${label} not allowed` : label; show(); if (want && on && sensor === tilt) loosen(); }); // (the dice drop right away, to show that it's on)
+        void sensor.turn(want).then((on) => { show(); if (want && !on) explain(`${label} needs the motion sensor, and the browser didn\u2019t allow it. Close this page completely, open it again, and allow it when it asks.`, EXPLAIN_LONG); if (want && on && sensor === tilt) loosen(); }); // (the dice drop right away, to show that it's on)
       } else if ('looks' in button.dataset) {
         button.setAttribute('aria-expanded', String(box.classList.toggle('looks-open')));
       } else if (edge && canHaveAdvantage(set)) {
@@ -695,7 +718,7 @@ export function makeTable(el: HTMLElement): Table {
   /** Takes the dice off the table, with their card and what they are grabbed by. */
   function clear() {
     const here = document.activeElement;
-    atKeys = Boolean(here && (here === hint || thrown?.card?.contains(here)) && here.matches(':focus-visible'));
+    atKeys = Boolean(here && (hint?.contains(here) || thrown?.card?.contains(here)) && here.matches(':focus-visible'));
     dropHint();
     spoken.textContent = '';
     thrown?.card?.remove();
@@ -710,6 +733,18 @@ export function makeTable(el: HTMLElement): Table {
     busy = true;
     live = null;
     throwDice(next).catch((err) => { busy = false; console.warn(err); });
+    return true;
+  }
+
+  /** Somebody can't wait: the dice that still roll lie still at once, with the number they were going to show anyway. Says whether there was something to hurry. */
+  function hurry(): boolean {
+    const [t, now] = [thrown, performance.now()];
+    if (!busy || !t || t.landed || live || hand) return false;
+    const rolling = t.dice.filter((d) => over(d, now) < 0);
+    if (!rolling.length || rolling.some((d) => now - d.start < HURRY)) return true; // (only just thrown: nothing happens)
+    hush();
+    for (const d of rolling) d.start += over(d, now) * 1000;
+    animate();
     return true;
   }
 
@@ -1001,5 +1036,7 @@ export function makeTable(el: HTMLElement): Table {
     sound.use(knockOf(id), hasWater(id) ? wet : null, hasFire(id));
     getReady();
   };
-  return { roll, choose, lay, scenery };
+  // A tap on the table itself hurries the dice. (Not one on a die that lies still already: that may be the start of a throw.)
+  el.addEventListener('click', (e) => { if (e.target === el) hurry(); });
+  return { roll: () => { if (!hurry()) roll(); }, choose, lay, scenery };
 }
