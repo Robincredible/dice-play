@@ -8,7 +8,7 @@ import type { KnockId } from './knock.js';
 export const SCENERIES = [
   { id: 'default', name: 'Default', edge: '#190f27', knock: 'cloth' },
   { id: 'map', name: 'Map', edge: '#906033', knock: 'cloth' },
-  { id: 'forest', name: 'Forest', edge: '#154031', knock: 'earth' },
+  { id: 'forest', name: 'Forest', edge: '#154031', knock: 'grass' },
   { id: 'town', name: 'Town', edge: '#34202d', knock: 'soil' },
   { id: 'dungeon', name: 'Dungeon', edge: '#1d1819', knock: 'stone' },
   { id: 'temple', name: 'Temple', edge: '#312b24', knock: 'stone' },

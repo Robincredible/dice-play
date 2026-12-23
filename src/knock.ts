@@ -17,7 +17,7 @@ interface Knock {
   bright: [soft: number, hard: number];
   /** How loud the click of two dice that hit each other is on this ground (1: as loud as anywhere). */
   pair: number;
-  /** Only for soft ground, such as a cloth or soil: see addSoft. */
+  /** Only for soft ground, such as a cloth, soil or grass: see addSoft. */
   soft?: Soft;
 }
 
@@ -31,6 +31,8 @@ interface Soft {
   drops: number;
   /** The soil that crumbles right after the hit: how loud, how long it goes on, and roughly up to which pitch (Hz). */
   crumbs?: { level: number; ms: number; high: number };
+  /** The blades of grass that a die brushes past: how loud, how long it goes on, and roughly up to which pitch (Hz). */
+  rustle?: { level: number; ms: number; high: number };
   /** The highest pitch (Hz) that is left of two dice that hit each other. */
   muffle: number;
 }
@@ -67,10 +69,11 @@ export const KNOCKS = {
     gain: 0.236, tick: [0.12, 0.8], bright: [2500, 7500], pair: 0.55,
     bands: [[0.149, 9], [0.783, 6], [1.093, 4], [0.647, 2.5], [0.195, 1.5], [0.038, 1]],
   },
-  /** A dull thud on grass. */
-  earth: {
-    gain: 0.635, tick: [0.1, 1.5], bright: [2500, 7000], pair: 1,
-    bands: [[0.394, 12], [0.588, 7], [0.385, 4], [0.241, 2.5], [0.096, 1.5], [0.032, 1]],
+  /** Tall, damp grass: a soft pat without a knock, and the rustle of the blades. Two dice are muffled here too. */
+  grass: {
+    gain: 0.497, tick: [0, 0.8], bright: [2800, 6500], pair: 0.3,
+    bands: [[0.162, 8], [0.781, 5], [0.352, 3.5], [0, 2], [0, 1], [0, 1]],
+    soft: { slow: 5, pat: [2, 10, 420], drops: 0, rustle: { level: 0.254, ms: 24, high: 5000 }, muffle: 1900 },
   },
 } satisfies Record<string, Knock>;
 /** The name of a sound. */
@@ -87,8 +90,8 @@ function rise(i: number, slow: number): number {
   return slow ? 1 - Math.exp((-1000 * i) / (slow * RATE)) : 1;
 }
 
-/** Adds what soft ground does to a tap that starts at this sample: a dull pat, and right behind it a few tiny drops of water or crumbs of soil. */
-function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops, crumbs }: Soft, random: () => number) {
+/** Adds what soft ground does to a tap that starts at this sample: a dull pat, and right behind it a few tiny drops of water, crumbs of soil or blades of grass. */
+function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops, crumbs, rustle }: Soft, random: () => number) {
   // The pat is noise that is smoothed twice, so only the dull part is left. That takes a lot of its volume, so it starts louder.
   const follow = 1 - Math.exp((-2 * Math.PI * high) / RATE);
   const patFade = Math.exp(-1000 / (ms * RATE));
@@ -125,15 +128,30 @@ function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat
       samples[at + i]! += a * (twice - dull) * Math.min(1, i / 12);
     }
   }
+  // Blades of grass brush past the die: a few soft swishes on top of each other, each with its own pitch, that swell up and fade away.
+  for (let n = 0; rustle && n < 12; n++) {
+    const late = random() ** 1.5; // (0: with the hit, 1: the last one)
+    const at = start + Math.round((late * rustle.ms * RATE) / 1000);
+    const turn = (2 * Math.PI * rustle.high * (0.35 + 0.65 * random())) / RATE;
+    const swish = Math.round((0.006 + random() * 0.008) * RATE);
+    const loudness = rustle.level * hard * (0.5 + random() * 0.5) * (1 - 0.8 * late);
+    // Noise around one pitch: each sample leans on the two before it.
+    let [before, last] = [0, 0];
+    for (let i = 0; i < swish; i++) {
+      const next = 1.5 * Math.cos(turn) * last - 0.5625 * before + (random() * 2 - 1);
+      [before, last] = [last, next];
+      samples[at + i]! += loudness * next * Math.sin((Math.PI * i) / swish) ** 2 * (1 - i / swish);
+    }
+  }
 }
 
 /** Works out one take: the samples of a hit. `pair`: two dice hit each other, which sounds higher, and without the table. */
 export function makeTake(id: KnockId, pair: boolean, random: () => number = Math.random): Float32Array<ArrayBuffer> {
   const k: Knock = KNOCKS[id];
   // When the die taps, and how hard: the hit itself, and often the next corner right behind it.
-  // (Not on soil: there it sounds like an echo.)
+  // (Not on soil or grass: there it sounds like an echo.)
   const taps: [at: number, level: number][] = [[0, 1]];
-  if (!k.soft?.crumbs && random() < 0.6) taps.push([0.005 + random() * 0.009, 0.3 + random() * 0.4]);
+  if (!k.soft?.crumbs && !k.soft?.rustle && random() < 0.6) taps.push([0.005 + random() * 0.009, 0.3 + random() * 0.4]);
   const samples = new Float32Array(Math.ceil(RATE * 0.22));
   /** By how much a sound gets softer with each sample, if it dies away in about so many milliseconds. */
   const fade = (ms: number) => Math.exp(-1000 / (ms * RATE));

@@ -494,21 +494,23 @@ test('a wet cloth muffles a hit: it starts more slowly than on the bare table, a
   assert.ok(cloth.pitch < dry.pitch / 3, `pitch: ${cloth.pitch} and ${dry.pitch}`);
 });
 
-test('a hit on soil starts softly and only gets softer after that, so nothing in it sounds like an echo', () => {
+test('a hit on soil or grass starts softly and only gets softer after that, so nothing in it sounds like an echo', () => {
   const random = seeded(14);
-  /** How loud each 5 milliseconds of the sound are, over 40 takes. */
-  const parts = Array<number>(16).fill(0);
-  for (let n = 0; n < 40; n++) makeTake('soil', false, random).subarray(0, 16 * 220).forEach((x, i) => { parts[Math.floor(i / 220)]! += x * x; });
-  const loudest = parts.indexOf(Math.max(...parts));
-  assert.ok(loudest <= 2, `the loudest part is number ${loudest}`);
-  for (let i = loudest + 2; i < parts.length; i++) assert.ok(parts[i]! < parts[i - 1]!, `part ${i} is louder than the one before`);
   /** How much of the first 5 milliseconds is in the first one. */
   const early = (id: KnockId) => {
     let [first, all] = [0, 0];
     for (let n = 0; n < 40; n++) makeTake(id, false, random).subarray(0, 220).forEach((x, i) => { all += x * x; if (i < 44) first += x * x; });
     return first / all;
   };
-  assert.ok(early('soil') < early('stone') / 3, 'it starts with a knock');
+  for (const id of ['soil', 'grass'] as const) {
+    /** How loud each 5 milliseconds of the sound are, over 40 takes. */
+    const parts = Array<number>(16).fill(0);
+    for (let n = 0; n < 40; n++) makeTake(id, false, random).subarray(0, 16 * 220).forEach((x, i) => { parts[Math.floor(i / 220)]! += x * x; });
+    const loudest = parts.indexOf(Math.max(...parts));
+    assert.ok(loudest <= 2, `${id}: the loudest part is number ${loudest}`);
+    for (let i = loudest + 2; i < parts.length; i++) assert.ok(parts[i]! < parts[i - 1]!, `${id}: part ${i} is louder than the one before`);
+    assert.ok(early(id) < early('stone') / 3, `${id} starts with a knock`);
+  }
 });
 
 test('the dice to choose from are the ones there are', () => {
