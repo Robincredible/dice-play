@@ -1,4 +1,4 @@
-// The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result, and
+// The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result (also with disadvantage), and
 // changes the look and the scenery. The rules of the dice are tested in dice.test.ts; this is only about the page.
 // It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
 import { expect, test, type Page } from '@playwright/test';
@@ -53,6 +53,19 @@ test('a visitor can roll the dice, and change their look and the scenery', async
     expect(each).toHaveLength(3);
     expect(each[0]! + each[1]! + each[2]!).toBe(total);
     expect(each[2]).toBe(1);
+  });
+
+  await test.step('roll with disadvantage: the lower D20 counts', async () => {
+    await page.getByRole('button', { name: 'Advantage', exact: true }).click();
+    await page.getByRole('button', { name: 'Disadvantage', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Advantage', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: 'Roll D20 + D6 + 1 with disadvantage' }).click();
+    await expect(page.locator('.dice-said')).toHaveCount(0);
+    const { total, each } = await result(page);
+    expect(each).toHaveLength(4);
+    expect(Math.min(each[0]!, each[1]!) + each[2]! + each[3]!).toBe(total);
+    await expect(page.locator('.dice-each s')).toHaveCount(1);
+    await expect(page.locator('.dice-out')).toHaveCount(1);
   });
 
   await test.step('change the look', async () => {

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readEdge, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll, type Edge } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
@@ -311,37 +311,43 @@ test('dice add up: a die with tens and a D10 make 1 to 100', () => {
   assert.deepEqual([readSet(null), readSet('x')], [['d20'], ['d20']]);
 });
 
-test('a bonus is added, and with advantage only the higher D20 counts', () => {
-  const plain = { bonus: 0, advantage: false };
+test('a bonus is added, and only the higher D20 counts with advantage, the lower with disadvantage', () => {
+  const plain = { bonus: 0, edge: null };
   const [low, high, six] = [{ type: 'd20', number: 4 }, { type: 'd20', number: 17 }, { type: 'd6', number: 3 }] as const;
   assert.equal(score([low], { ...plain, bonus: 5 }).total, 9);
   assert.equal(score([low], { ...plain, bonus: -6 }).total, -2);
   assert.equal(score([low, high], plain).total, 21, 'without advantage both count');
   for (const dice of [[low, high, six], [high, low, six]]) {
-    const r = score(dice, { bonus: 2, advantage: true });
-    assert.equal(r.total, 22);
-    assert.deepEqual(r.dice.filter((d) => d.out).map((d) => d.number), [4]);
+    for (const [edge, sum, out] of [['advantage', 22, 4], ['disadvantage', 9, 17]] as const) {
+      const r = score(dice, { bonus: 2, edge });
+      assert.equal(r.total, sum);
+      assert.deepEqual(r.dice.filter((d) => d.out).map((d) => d.number), [out]);
+    }
   }
-  assert.equal(score([high, high], { ...plain, advantage: true }).dice.filter((d) => d.out).length, 1, 'of two equal ones, one counts');
-  assert.equal(score([low], { ...plain, advantage: true }).total, 4, 'one alone always counts');
+  for (const edge of ['advantage', 'disadvantage'] as const) {
+    assert.equal(score([high, high], { ...plain, edge }).dice.filter((d) => d.out).length, 1, 'of two equal ones, one counts');
+    assert.equal(score([low], { ...plain, edge }).total, 4, 'one alone always counts');
+  }
   /** Whether these D20s make a natural 20 or 1. */
-  const natural = (advantage: boolean, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, advantage }).natural;
-  assert.deepEqual([natural(false, 5, 20), natural(true, 0, 20, 3), natural(true, 0, 1, 1)], [true, true, true]);
-  assert.deepEqual([natural(false, 1, 19), natural(true, 0, 1, 3), natural(false, 0, 20, 20)], [false, false, false]);
+  const natural = (edge: Edge, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, edge }).natural;
+  assert.deepEqual([natural(null, 5, 20), natural('advantage', 0, 20, 3), natural('advantage', 0, 1, 1), natural('disadvantage', 0, 1, 20)], [true, true, true, true]);
+  assert.deepEqual([natural(null, 1, 19), natural('advantage', 0, 1, 3), natural('disadvantage', 0, 20, 3), natural(null, 0, 20, 20)], [false, false, false, false]);
 });
 
-test('advantage throws a second D20 when there is one, and never more than six dice', () => {
-  assert.deepEqual(thrownSet(['d20', 'd6'], true), ['d20', 'd6', 'd20']);
-  assert.deepEqual(thrownSet(['d20', 'd6'], false), ['d20', 'd6']);
-  assert.deepEqual(thrownSet(['d6'], true), ['d6']);
+test('advantage and disadvantage throw a second D20 when there is one, and never more than six dice', () => {
+  assert.deepEqual(thrownSet(['d20', 'd6'], 'advantage'), ['d20', 'd6', 'd20']);
+  assert.deepEqual(thrownSet(['d20', 'd6'], 'disadvantage'), ['d20', 'd6', 'd20']);
+  assert.deepEqual(thrownSet(['d20', 'd6'], null), ['d20', 'd6']);
+  assert.deepEqual(thrownSet(['d6'], 'disadvantage'), ['d6']);
   assert.ok(!canHaveAdvantage(['d20', 'd20']) && !canHaveAdvantage(['d20', 'd6', 'd6', 'd6', 'd6', 'd6']));
-  assert.equal(thrownSet(['d20', 'd6', 'd6', 'd6', 'd6'], true).length, 6);
+  assert.equal(thrownSet(['d20', 'd6', 'd6', 'd6', 'd6'], 'advantage').length, 6);
 });
 
-test('a saved bonus and saved rolls are read back, and nonsense is left out', () => {
+test('a saved bonus, advantage and rolls are read back, and nonsense is left out', () => {
   assert.deepEqual(['5', '-20', '21', '1.5', 'x', null].map(readBonus), [5, -20, 0, 0, 0, 0]);
+  assert.deepEqual(['on', 'advantage', 'disadvantage', 'off', 'x', null].map(readEdge), ['advantage', 'advantage', 'disadvantage', null, null, null]);
   assert.deepEqual([signed(5), signed(-2), signed(0)], ['+5', '\u22122', '0']);
-  const roll = score([{ type: 'd20', number: 4 }, { type: 'd20', number: 20 }], { bonus: 3, advantage: true });
+  const roll = score([{ type: 'd20', number: 4 }, { type: 'd20', number: 20 }], { bonus: 3, edge: 'advantage' });
   assert.deepEqual(readPast(JSON.stringify([roll])), [roll]);
   assert.deepEqual([readPast(null), readPast('{'), readPast('{}')], [[], [], []]);
   assert.deepEqual(readPast(JSON.stringify([null, 3, { total: 3 }, { total: 3, dice: [{ type: '<b>', number: 3 }] }, { total: '3', dice: [] }, roll])), [roll]);
