@@ -29,7 +29,7 @@ export interface DiceSound {
 /** Makes the dice sounds (nothing is opened until the first roll). */
 export function makeDiceSound(): DiceSound {
   let ctx: AudioContext | null = null;
-  let knock: KnockId = 'dry';
+  let knock: KnockId = 'cloth';
   let out: GainNode | null = null; // every sound goes through this one, so all of them can be cut off at once
   let asked = 0; // since when we are waiting for sound to come back (0: we aren't)
   let seen = { clock: -1, at: 0 }; // what the sound clock said, and when that was

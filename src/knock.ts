@@ -17,6 +17,18 @@ interface Knock {
   bright: [soft: number, hard: number];
   /** How loud the click of two dice that hit each other is on this ground (1: as loud as anywhere). */
   pair: number;
+  /** Only for something soft and wet that the dice roll over: see addCloth. */
+  cloth?: Cloth;
+}
+
+/** What a wet cloth adds to a hit. Times are in milliseconds. */
+interface Cloth {
+  /** How slowly a hit gets to its full volume. That takes away its click. */
+  slow: number;
+  /** The dull pat of the cloth: a bit of noise, with only the pitches up to `high` (Hz) left. */
+  pat: [level: number, ms: number, high: number];
+  /** How loud the few tiny drops of water right behind the hit are. */
+  drops: number;
 }
 
 /** The notes of a die, in bands from low (what it lands on) to high (the die itself): from and to (Hz), and how many notes. */
@@ -24,10 +36,16 @@ const BANDS: [from: number, to: number, notes: number][] = [[180, 500, 3], [500,
 
 /** The sounds there are. src/scenery.ts says which scenery has which. */
 export const KNOCKS = {
-  /** A short, dry click, like dice on a hard game table. */
+  /** A short, dry click, like dice on a hard game table. No scenery has it now, but it's what two dice that hit each other sound like. */
   dry: {
     gain: 0.586, tick: [0.15, 0.4], bright: [5000, 14000], pair: 1,
     bands: [[0, 8], [0.006, 5], [0.555, 3], [0.994, 2.2], [0.25, 2], [0, 1.5]],
+  },
+  /** Through a thick, wet cloth: a soft, low pat without the click, and a hint of water. Two dice are muffled by it too. */
+  cloth: {
+    gain: 0.334, tick: [0, 0.8], bright: [800, 2200], pair: 0.35,
+    bands: [[0.572, 11], [1.376, 6], [1.345, 3], [0.003, 1.5], [0, 1], [0, 1]],
+    cloth: { slow: 2.5, pat: [0.9, 16, 900], drops: 0.14 },
   },
   /** A thick, solid piece of wood: low, muted and short. Two dice click more softly here too. */
   wood: {
@@ -53,6 +71,34 @@ const TAKES = 8;
 const RATE = 44100;
 /** The loudest that the hardest hit may get (1 is the most a speaker can play). */
 const LOUDEST = 0.9;
+
+/** How far a sound that starts slowly has come, from 0 to 1, after so many samples. `slow` is in milliseconds; 0 is at once. */
+function rise(i: number, slow: number): number {
+  return slow ? 1 - Math.exp((-1000 * i) / (slow * RATE)) : 1;
+}
+
+/** Adds what a wet cloth does to a tap that starts at this sample: a dull pat, and four tiny drops of water right behind it. */
+function addCloth(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops }: Cloth, random: () => number) {
+  // The pat is noise that is smoothed twice, so only the dull part is left. That takes a lot of its volume, so it starts louder.
+  const follow = 1 - Math.exp((-2 * Math.PI * high) / RATE);
+  const patFade = Math.exp(-1000 / (ms * RATE));
+  let once = 0;
+  let twice = 0;
+  for (let i = 0, a = (loud * hard) / Math.sqrt(follow); a > 1e-4; i++, a *= patFade) {
+    once += follow * (random() * 2 - 1 - once);
+    twice += follow * (once - twice);
+    samples[start + i]! += a * twice * rise(i, slow);
+  }
+  const dropFade = Math.exp(-1000 / (2.2 * RATE));
+  for (let n = 0; n < 4; n++) {
+    const at = start + Math.round((0.004 + random() * 0.026) * RATE);
+    const turn = (2 * Math.PI * (700 + random() * 1100)) / RATE;
+    // A drop is a note that goes up in pitch, like a bubble.
+    for (let i = 0, a = drops * hard * (0.4 + random()); i < 0.012 * RATE; i++, a *= dropFade) {
+      samples[at + i]! += a * Math.sin(turn * i * (1 + i / (0.03 * RATE))) * Math.min(1, i / 20);
+    }
+  }
+}
 
 /** Works out one take: the samples of a hit. `pair`: two dice hit each other, which sounds higher, and without the table. */
 export function makeTake(id: KnockId, pair: boolean, random: () => number = Math.random): Float32Array<ArrayBuffer> {
@@ -80,10 +126,13 @@ export function makeTake(id: KnockId, pair: boolean, random: () => number = Math
         const spot = (n + 0.5 + 0.42 * Math.sin(7.3 * n + 3.1 * b + 1)) / notes;
         const turn = (2 * Math.PI * from * (to / from) ** spot * size * (0.99 + random() * 0.02)) / RATE;
         const softer = fade(ms * (0.6 + random() * 0.8));
-        let a = (loud * hard * (random() * 2 - 1) * 1.7) / Math.sqrt(notes);
-        for (let i = start; i < samples.length && Math.abs(a) > 5e-5; i++, a *= softer) samples[i]! += a * Math.sin(turn * (i - start));
+        // (Through a cloth the hits are more alike: only a few notes are left of them, so one weak note would be a weak hit.)
+        const level = k.cloth ? (0.55 + random() * 0.45) * (random() < 0.5 ? -1 : 1) * 1.25 : (random() * 2 - 1) * 1.7;
+        let a = (loud * hard * level) / Math.sqrt(notes);
+        for (let i = start; i < samples.length && Math.abs(a) > 5e-5; i++, a *= softer) samples[i]! += a * Math.sin(turn * (i - start)) * rise(i - start, k.cloth?.slow ?? 0);
       }
     });
+    if (k.cloth) addCloth(samples, start, hard, k.cloth, random);
   }
   // The notes sometimes add up to more than a speaker can play, which would crackle: then all of it is made softer.
   const loudest = samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0) * k.gain;
@@ -92,7 +141,7 @@ export function makeTake(id: KnockId, pair: boolean, random: () => number = Math
 
 /** The takes that were worked out so far, for each sound. */
 const made = new Map<string, AudioBuffer[]>();
-/** The takes of a sound so far. Two dice hitting each other sound the same everywhere: like the bare, dry die. */
+/** The takes of a sound so far. Two dice hitting each other share theirs, on every ground: like the bare, dry die. */
 function takesOf(id: KnockId, pair: boolean): AudioBuffer[] {
   const name = pair ? 'pair' : id;
   if (!made.has(name)) made.set(name, []);
@@ -125,16 +174,18 @@ export function playHit(c: AudioContext, out: AudioNode, at: number, h: Impact, 
   if (!takes.length) addTake(id, h.dice);
   const others = takes.filter((t) => t !== last);
   last = others[Math.floor(Math.random() * others.length)] ?? takes[0]!;
-  const k = KNOCKS[h.dice ? 'dry' : id];
+  const ground: Knock = KNOCKS[id];
+  const k: Knock = h.dice ? KNOCKS.dry : ground;
   const sound = c.createBufferSource();
   sound.buffer = last;
   sound.playbackRate.value = 0.93 + Math.random() * 0.14; // (a little higher or lower each time)
   const tone = c.createBiquadFilter();
   tone.type = 'lowpass';
   tone.Q.value = 0.5;
-  tone.frequency.value = k.bright[0]! * (k.bright[1]! / k.bright[0]!) ** h.force;
+  // (A cloth also muffles two dice that hit each other: nothing above its own highest pitch is left of them.)
+  tone.frequency.value = h.dice && ground.cloth ? ground.bright[1] : k.bright[0] * (k.bright[1] / k.bright[0]) ** h.force;
   const volume = c.createGain();
-  volume.gain.value = k.gain * h.force ** 1.15 * (h.dice ? KNOCKS[id].pair : 1);
+  volume.gain.value = k.gain * h.force ** 1.15 * (h.dice ? ground.pair : 1);
   const pan = c.createStereoPanner();
   pan.pan.value = Math.max(-0.7, Math.min(0.7, h.x / 10));
   sound.connect(tone).connect(volume).connect(pan).connect(out);
