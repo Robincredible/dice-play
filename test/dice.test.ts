@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readEdge, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll, type Edge } from '../src/diceset.ts';
+import { canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
@@ -355,6 +355,34 @@ test('a saved bonus, advantage and rolls are read back, and nonsense is left out
   let past = [roll];
   for (let i = 0; i < 30; i++) past = withRoll(past, { ...roll, total: i });
   assert.ok(past.length === MOST_PAST && past[0]!.total === 29, 'the newest first, the oldest gone');
+});
+
+test('a roll saved under a name is read back, and nonsense is left out', () => {
+  const sword: SavedRoll = { name: 'Sword attack', dice: ['d20'], bonus: 5, edge: 'advantage' };
+  const fire: SavedRoll = { name: '<b>Fire</b> & "ice"', dice: ['d6', 'd6'], bonus: -1, edge: null };
+  assert.deepEqual(readSaved(JSON.stringify([sword, fire])), [sword, fire]);
+  assert.deepEqual([readSaved(null), readSaved('{'), readSaved('{}')], [[], [], []]);
+  assert.deepEqual(readSaved(JSON.stringify([null, 3, { name: 'x' }, { ...sword, name: ' ' }, { ...sword, name: 7 }, { ...sword, dice: [] }, { ...sword, dice: ['d7'] }, { ...sword, dice: Array(7).fill('d6') }, fire])), [fire]);
+  assert.deepEqual(readSaved(JSON.stringify([{ ...fire, bonus: 99, edge: 'disadvantage' }])), [{ ...fire, bonus: 0 }], 'no advantage without a D20');
+  assert.deepEqual(readSaved(JSON.stringify([{ ...sword, edge: 'disadvantage' }]))[0]!.edge, 'disadvantage');
+  const old = [{ name: 'Sword attack', dice: ['d20'], bonus: 5, advantage: true }, { name: 'Plain', dice: ['d20'], bonus: 0, advantage: false }];
+  assert.deepEqual(readSaved(JSON.stringify(old)).map((r) => r.edge), ['advantage', null], 'saved before there was disadvantage');
+  assert.deepEqual([rollText(sword), rollText(fire)], ['D20 + 5 with advantage', '2D6 \u2212 1']);
+});
+
+test('saving under the same name replaces that roll, and a full list stays as it is', () => {
+  const roll: SavedRoll = { name: 'A', dice: ['d20'], bonus: 0, edge: null };
+  const two = withSaved(withSaved([], roll), { ...roll, name: 'B' });
+  assert.deepEqual(withSaved(two, { ...roll, bonus: 3 }).map((r) => `${r.name}${r.bonus}`), ['A3', 'B0']);
+  const full = Array.from({ length: MOST_SAVED }, (_, i) => ({ ...roll, name: String(i) }));
+  assert.equal(withSaved(full, roll), full);
+  assert.equal(withSaved(full, { ...roll, name: '4', bonus: 2 })[4]!.bonus, 2);
+  assert.equal(cleanName('  Sword \n\t attack '), 'Sword attack');
+  assert.equal([...cleanName('\u{1F5E1}'.repeat(50))].length, MOST_NAME, 'an emoji is not cut in half');
+});
+
+test('dice of a saved roll take the looks of the ones of their kind', () => {
+  assert.deepEqual(moveLooks(['d20', 'd6', 'd6'], ['tide', 'ember', 'reef'], ['d6', 'd6', 'd6', 'd20', 'd4'], 'confetti'), ['ember', 'reef', 'ember', 'tide', 'confetti']);
 });
 
 test('every die keeps its own look, and one without a look takes that of its kind or the usual one', () => {
