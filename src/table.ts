@@ -123,15 +123,15 @@ export function makeTable(el: HTMLElement): Table {
   const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
 
   /**
-   * Gets the chosen dice ready to be drawn, one kind at a time and in between other things. Else it would all have to
-   * happen in the first picture of the next roll, and the dice would stand still and then jump ahead.
+   * Gets the chosen dice ready to be drawn, and then their sound, bit by bit and in between other things. Else it would all
+   * have to happen in the first picture of the next roll, and the dice would stand still and then jump ahead.
    */
   function getReady() {
     clearTimeout(later);
     later = setTimeout(() => {
       if (busy || !ready) return; // (throwDice does what is left)
       const looks = myLooks();
-      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i])))) getReady();
+      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare()) getReady();
     }, 60);
   }
 
@@ -815,5 +815,5 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Lays the dice down, and only notes it when that fails. */
   const lay = () => { layDice().catch((err) => console.warn(err)); };
-  return { roll, choose, lay, sound: sound.use };
+  return { roll, choose, lay, sound: (id) => { sound.use(id); getReady(); } };
 }

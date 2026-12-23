@@ -57,7 +57,7 @@ A roll goes through the files in this order:
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
    With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. Nothing but gravity, the table and the other dice moves them. It's fair because dice that were held up close first fall down turning at random, before any tilt can work on them.
 4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
-5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` makes it: a soft thock, or wood, stone or earth to fit the scenery. There are no sound files.
+5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a dry click with a few little bounces, or wood, stone or earth to fit the scenery. There are no sound files. The recipes were tuned by measuring recordings of real dice.
 
 | File | What it's for |
 | --- | --- |
@@ -66,7 +66,7 @@ A roll goes through the files in this order:
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
 | `src/scenery.ts` | The choice of background, with the matching sound of the dice and colour of an iPhone's status bar |
-| `src/knock.ts` | The recipes of what a hit sounds like: soft, wood, stone and earth |
+| `src/knock.ts` | The recipes of what a hit sounds like: dry, wood, stone and earth |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
 | `src/tumble.ts` | Drops the dice and moves them when the phone is tilted or flicked |
 | `src/tilt.ts` | Tells which side of the phone is the lowest, and when it was really tilted or flicked |

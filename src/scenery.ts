@@ -6,8 +6,8 @@ import type { KnockId } from './knock.js';
 
 /** The sceneries to choose from. The first one has no picture of its own: it's the page as it always was. `edge` is the average colour along the top of the picture, for an iPhone's status bar. `knock` is what dice sound like on it (src/knock.ts). */
 export const SCENERIES = [
-  { id: 'default', name: 'Default', edge: '#190f27', knock: 'soft' },
-  { id: 'map', name: 'Map', edge: '#906033', knock: 'soft' },
+  { id: 'default', name: 'Default', edge: '#190f27', knock: 'dry' },
+  { id: 'map', name: 'Map', edge: '#906033', knock: 'dry' },
   { id: 'forest', name: 'Forest', edge: '#154031', knock: 'earth' },
   { id: 'town', name: 'Town', edge: '#34202d', knock: 'stone' },
   { id: 'dungeon', name: 'Dungeon', edge: '#1d1819', knock: 'stone' },

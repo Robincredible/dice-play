@@ -1,6 +1,6 @@
 // Plays the sound of the dice: opens the sound of the browser and plans every hit on the table or on another die in
 // step with the picture. What one hit sounds like is in knock.ts.
-import { playHit, type KnockId } from './knock.js';
+import { playHit, prepareKnock, type KnockId } from './knock.js';
 import type { Impact } from './physics.js';
 
 /** The hits of the next so many seconds are made ready, and that is looked at again every so many milliseconds. */
@@ -15,24 +15,20 @@ export interface DiceSound {
   play(impacts: Impact[], from: number, volume: number): () => void;
   /** Chooses what the dice sound like from the next hit on. */
   use(id: KnockId): void;
+  /** Works out a bit of the chosen sound ahead of the next roll. Gives false when all of it is ready. */
+  prepare(): boolean;
 }
 
 /** Makes the dice sounds (nothing is opened until the first roll). */
 export function makeDiceSound(): DiceSound {
   let ctx: AudioContext | null = null;
-  let noise: AudioBuffer | null = null;
-  let knock: KnockId = 'soft';
+  let knock: KnockId = 'dry';
 
   return {
     /** Opens the sound device the first time, and wakes it if the browser put it to sleep. */
     async unlock() {
       try {
-        if (!ctx) {
-          ctx = new AudioContext();
-          noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.25), ctx.sampleRate);
-          const samples = noise.getChannelData(0);
-          for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-        }
+        ctx ??= new AudioContext();
         if (ctx.state === 'running') return true;
         // (Not allowed yet: resume() then waits for a press, which may never come. Sounds planned
         // meanwhile would all play late, so the roll is silent instead.)
@@ -41,12 +37,12 @@ export function makeDiceSound(): DiceSound {
       } catch { return false; } // no Web Audio here: a silent roll
     },
     /**
-     * Plans the hits on the sound clock, so they stay in step with the picture. Six dice make up to a hundred hits of a dozen
-     * parts each. All at once, that would hold up the start of the roll, so only the next few are made, and the rest on the way.
+     * Plans the hits on the sound clock, so they stay in step with the picture. Six dice make up to a hundred
+     * hits. All at once, they would hold up the start of the roll, so only the next few are made, and the rest on the way.
      */
     play(impacts, from, volume) {
-      if (!ctx || !noise || volume <= 0) return () => {};
-      const [c, burst] = [ctx, noise];
+      if (!ctx || volume <= 0) return () => {};
+      const c = ctx;
       const master = ctx.createGain();
       master.gain.value = 0.9 * volume;
       master.connect(ctx.destination);
@@ -58,7 +54,7 @@ export function makeDiceSound(): DiceSound {
         while (left.length && start + left[0]!.t - from < c.currentTime + AHEAD) {
           const h = left.shift()!;
           const at = start + h.t - from;
-          if (at > c.currentTime - 0.05) playHit(c, master, burst, Math.max(at, c.currentTime), h, knock);
+          if (at > c.currentTime - 0.05) playHit(c, master, Math.max(at, c.currentTime), h, knock);
         }
         if (left.length) timer = setTimeout(plan, AGAIN);
       };
@@ -68,5 +64,6 @@ export function makeDiceSound(): DiceSound {
     },
     /** Changes the sound (hits that were made ready already, half a second at most, keep the old one). */
     use(id) { knock = id; },
+    prepare: () => prepareKnock(knock),
   };
 }
