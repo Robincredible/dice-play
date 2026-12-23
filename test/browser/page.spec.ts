@@ -77,7 +77,9 @@ test('a visitor can roll the dice, change their look and the scenery, and save a
 
   await test.step('save D20 + D6 + 1 under a name, roll it with one press, and delete it', async () => {
     const list = page.locator('.dice-saved');
-    await page.getByRole('button', { name: 'Saved rolls' }).click();
+    // (On its right side: with the sceneries open, their box reaches over the buttons on a phone and must let presses through.)
+    const button = page.getByRole('button', { name: 'Saved rolls' });
+    await button.click({ position: { x: (await button.boundingBox())!.width - 8, y: 16 } });
     // (A name with HTML in it has to show up as it was typed. Its D and space must not roll the dice.)
     await list.getByRole('textbox').pressSequentially('Dread <b>axe</b>');
     await list.getByRole('button', { name: 'Save D20 + D6 + 1' }).click();

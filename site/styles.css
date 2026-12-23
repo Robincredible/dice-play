@@ -164,7 +164,9 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-saved form button { padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 0; border-radius: calc(6 * var(--px)); background: #fff; color: #14101c; font-weight: 700; cursor: pointer; }
 .dice-saved form button:disabled { opacity: .4; cursor: default; }
 /* ---- The choice of scenery (src/scenery.ts), in the other corner. */
-.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; }
+.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; pointer-events: none; }
+/* (When it's open, its box is as wide as the choice, also beside its button. There it lets presses through, or it would cover "Saved rolls" on a phone.) */
+.scenery > * { pointer-events: auto; }
 .scenery button { cursor: pointer; }
 .scenery-open { display: block; margin-left: auto; padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-weight: 600; }
 .scenery-open:hover { border-color: rgba(255, 255, 255, .5); }
