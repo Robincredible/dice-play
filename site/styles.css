@@ -178,8 +178,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-saved input::placeholder { color: rgba(255, 255, 255, .6); }
 .dice-saved form button { padding: calc(7 * var(--px)) calc(12 * var(--px)); border: 0; border-radius: calc(6 * var(--px)); background: #fff; color: #14101c; font-weight: 700; cursor: pointer; }
 .dice-saved form button:disabled { opacity: .4; cursor: default; }
-/* ---- The choice of scenery (src/scenery.ts), in the other corner. */
-.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; pointer-events: none; }
+/* ---- The choice of scenery (src/scenery.ts), in the other corner, beside the eye. */
+.scenery { position: absolute; z-index: 5; top: calc(12 * var(--px) + var(--safe-top)); right: calc(54 * var(--px) + var(--safe-right)); font-size: calc(13 * var(--px)); font-weight: 600; pointer-events: none; }
 /* (When it's open, its box is as wide as the choice, also beside its button. There it lets presses through, or it would cover "Saved rolls" on a phone.) */
 .scenery > * { pointer-events: auto; }
 .scenery button { cursor: pointer; }
@@ -193,6 +193,14 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .scenery [aria-pressed="true"] img, .scenery [aria-pressed="true"]:hover img { box-shadow: 0 0 0 calc(2 * var(--px)) #fff; }
 .scenery [aria-pressed="false"] span { opacity: .75; }
 .scenery p { grid-column: 1 / -1; margin: 0; font-weight: 400; }
+/* ---- The eye in the upper right corner (src/hide.ts) hides all controls. Only the eye itself is left then, with the word "Show". */
+.dice-hide { position: absolute; z-index: 4; top: calc(12 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); display: flex; justify-content: center; align-items: center; gap: calc(6 * var(--px)); min-width: calc(36 * var(--px)); height: calc(32 * var(--px)); padding: 0 calc(8 * var(--px)); border: 1px solid rgba(255, 255, 255, .16); border-radius: calc(16 * var(--px)); background: rgba(12, 14, 26, .82); font-size: calc(13 * var(--px)); font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.dice-hide:hover { border-color: rgba(255, 255, 255, .5); }
+.dice-hide svg { width: calc(18 * var(--px)); height: calc(18 * var(--px)); }
+#table:not(.bare) .dice-hide span, .bare .dice-hide .line { display: none; }
+.bare .dice-hide { padding: 0 calc(12 * var(--px)) 0 calc(10 * var(--px)); }
+/* (A card without a result has nothing left to show.) */
+.bare .dice-corner, .bare .scenery, .bare .dice-choose, .bare .dice-card:not(:has(.dice-said b)) { display: none; }
 @media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
 /* On a phone on its side the card is as high as the screen, so while it's there the button stands beside the two in the other corner. Those get
    shorter names, so all three fit next to the card. */
@@ -200,6 +208,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   #table:has(.dice-card) .scenery { right: auto; left: calc(164px + var(--safe-left)); }
   #table:has(.dice-card) .scenery-open { margin-left: 0; }
   .dice-corner > div > button > span { display: none; }
+  /* The eye doesn't fit there any more, so it has the lower left corner. */
+  .dice-hide { top: auto; right: auto; bottom: calc(12px + var(--safe-bottom)); left: calc(12px + var(--safe-left)); }
 }
 
 /* Where there is room beside the dice, the card stands there, so the dice can come close in the middle. */
@@ -225,5 +235,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .dice-choose:not(.looks-open) .dice-looks { display: none; }
 }
 @media (max-width: 400px) { .dice-go span { display: none; } }
+/* (On the narrowest phones the four buttons along the top only fit with the shorter names.) */
+@media (max-width: 350px) { .dice-corner > div > button > span { display: none; } }
 @media (max-width: 640px) { .dice-said b { font-size: 34px; } .dice-said span { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { .dice-card, .dice-more svg { transition: none; } }
