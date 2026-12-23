@@ -130,7 +130,7 @@ export function makeTable(el: HTMLElement): Table {
   let hush = () => {};
 
   /** The drawing side, made the first time it's needed. */
-  const getView = async () => (ready = await (view ||= makeDieView(el, animate)));
+  const getView = async () => (ready = await (view ||= makeDieView(el, () => animate())));
 
   /**
    * Gets the chosen dice ready to be drawn, and then their sound, bit by bit and in between other things. Else it would all
@@ -314,12 +314,13 @@ export function makeTable(el: HTMLElement): Table {
     return moving;
   }
 
-  /** Draws before every screen refresh for as long as something moves. */
-  function animate() {
+  /** Draws before every screen refresh for as long as something moves. `now`: the first picture right away, instead of at the next refresh. */
+  function animate(now = false) {
     cancelAnimationFrame(frame);
     /** One refresh. */
     const tick = () => { if (drawNow()) frame = requestAnimationFrame(tick); };
-    frame = requestAnimationFrame(tick);
+    if (now) tick();
+    else frame = requestAnimationFrame(tick);
   }
 
   // ---- The hint
@@ -841,8 +842,8 @@ export function makeTable(el: HTMLElement): Table {
     animate();
   }
 
-  /** Finds the dice lying there their place again, and draws them. */
-  function refit() {
+  /** Finds the dice lying there their place again, and draws them (`now`: right away). */
+  function refit(now = false) {
     if (thrown) {
       if (live && ready) live.tumble.fit(ready.walls());
       bringBack(thrown);
@@ -850,10 +851,13 @@ export function makeTable(el: HTMLElement): Table {
       for (const d of thrown.dice) fitGrip(thrown, d);
       fitHint();
     }
-    animate();
+    animate(now);
   }
-  // Another size (full screen, a turned phone): everything has to fit again.
-  window.addEventListener('resize', () => { ready?.resize(); refit(); });
+  // Another size (full screen, a turned phone): everything has to fit again. The window's own resize event isn't enough for
+  // that: while a phone turns, the page can have a size halfway when it comes, and no second one tells about the real size.
+  // The dice were then drawn for the wrong shape and stretched. This looks at the table itself, so it hears of every size it
+  // gets. It's told just before the browser shows the page, so drawing right away means the old picture is never seen stretched.
+  new ResizeObserver(() => { ready?.resize(); refit(true); }).observe(el);
 
   /** Lays the dice down, and only notes it when that fails. */
   const lay = () => { layDice().catch((err) => console.warn(err)); };
