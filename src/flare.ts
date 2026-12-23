@@ -1,19 +1,19 @@
-// The sound of a die that goes through a fire: a soft whoosh of the flames, with a few tiny crackles in it. Like the hits of
+// The sound of a die that goes through a fire: a soft whoosh of the flames, with the crackle of sparks in it. Like the hits of
 // the dice (knock.ts) there are no sound files: a handful of "takes" are worked out once, and one of them is played each
 // time. src/spots.ts says where the fires are, and table.ts when a die gets into one.
 
 /** The recipe. Times are in milliseconds, pitches in Hz. */
 export const FLARE = {
-  gain: 0.347,
+  gain: 0.376,
   /** How long the whoosh takes to swell up, and how fast it dies away after that. */
-  swell: 55,
+  swell: 45,
   ms: 75,
   /** Up to which pitch the air is heard: at first, and when it's at its loudest. */
-  air: [250, 1100],
+  air: [250, 900],
   /** How much the flames flutter (0 to 1), and how many times a second. */
   flutter: [0.45, 24],
   /** The crackles: how many, how loud, and roughly up to which pitch. */
-  crackles: [4, 0.4, 3200],
+  crackles: [20, 1.6, 4500],
 };
 
 /** How many takes there are, how many samples a second they have, and how long they are (seconds). */
