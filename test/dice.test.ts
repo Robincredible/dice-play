@@ -477,6 +477,23 @@ test('every sound of a hit starts at once, never gets too loud, and has died awa
   }
 });
 
+test('a wet cloth muffles a hit: it starts more slowly than on the bare table, and its sound is lower', () => {
+  const random = seeded(13);
+  /** How much of a sound's first 5 milliseconds is in its first half millisecond, and how fast it goes up and down, both over 8 takes. */
+  const measure = (id: KnockId) => {
+    let [early, all, steps] = [0, 0, 0];
+    for (let n = 0; n < 8; n++) makeTake(id, false, random).subarray(0, 220).forEach((x, i, them) => {
+      if (i < 22) early += x * x;
+      all += x * x;
+      steps += (x - (them[i - 1] ?? 0)) ** 2;
+    });
+    return { early: early / all, pitch: steps / all };
+  };
+  const [cloth, dry] = [measure('cloth'), measure('dry')];
+  assert.ok(cloth.early < dry.early / 3, `starts: ${cloth.early} and ${dry.early}`);
+  assert.ok(cloth.pitch < dry.pitch / 3, `pitch: ${cloth.pitch} and ${dry.pitch}`);
+});
+
 test('the dice to choose from are the ones there are', () => {
   assert.deepEqual(DICE_TYPES.map((d) => d.type), ALL.map(([type]) => type));
 });
