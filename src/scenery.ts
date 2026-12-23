@@ -18,6 +18,9 @@ export const SCENERIES = [
 /** The name a scenery is saved and filed under. */
 export type SceneryId = (typeof SCENERIES)[number]['id'];
 
+/** What dice sound like in a scenery. */
+export const knockOf = (id: SceneryId): KnockId => SCENERIES.find((s) => s.id === id)!.knock;
+
 /** Where the choice is kept in this browser. */
 const SCENERY_KEY = 'polydice-goblin.scenery';
 
@@ -30,8 +33,8 @@ const HUGE = '(min-width: 3600px), (min-width: 2400px) and (min-resolution: 1.5d
 /** The file with a scenery's picture: `wide` for computers, `huge` for 4K screens, `tall` for phones, `small` for its button. */
 export const sceneryPicture = (id: SceneryId, kind: 'wide' | 'huge' | 'tall' | 'small') => `scenery/${id}-${kind}.webp`;
 
-/** Puts the button and its choices in `el`, which fills the page, and the chosen scenery in `room`, the background behind it. `sound` is called with the sound that fits, each time another one shows. */
-export function makeScenery(el: HTMLElement, room: HTMLElement, sound: (id: KnockId) => void) {
+/** Puts the button and its choices in `el`, which fills the page, and the chosen scenery in `room`, the background behind it. `shows` is called with its name each time another one shows. */
+export function makeScenery(el: HTMLElement, room: HTMLElement, shows: (id: SceneryId) => void) {
   const box = document.createElement('div');
   box.className = 'scenery';
   box.innerHTML = `
@@ -50,11 +53,11 @@ export function makeScenery(el: HTMLElement, room: HTMLElement, sound: (id: Knoc
     for (const b of panel.querySelectorAll<HTMLElement>('[data-scenery]')) b.setAttribute('aria-pressed', String(b.dataset.scenery === chosen));
   };
 
-  /** Lets the rest fit the scenery that shows now: the sound of the dice, and the colour of an iPhone's status bar (.top-edge in styles.css says how). */
+  /** Lets the rest fit the scenery that shows now: the sound of the dice (in table.ts), and the colour of an iPhone's status bar (.top-edge in styles.css says how). */
   const fit = (id: SceneryId) => {
-    const { edge, knock } = SCENERIES.find((s) => s.id === id)!;
+    const { edge } = SCENERIES.find((s) => s.id === id)!;
     document.documentElement.style.setProperty('--top-edge', edge);
-    sound(knock);
+    shows(id);
   };
 
   /** Opens or closes the choice. Its little pictures are loaded the first time. */

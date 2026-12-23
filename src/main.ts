@@ -10,7 +10,7 @@ bringSavedAlong(localStorage); // (first of all: the lines below read what was s
 const el = document.getElementById('table')!;
 const table = makeTable(el);
 table.lay();
-makeScenery(el, document.querySelector<HTMLElement>('.room')!, table.sound);
+makeScenery(el, document.querySelector<HTMLElement>('.room')!, table.scenery);
 
 // The keys: D, space or Enter rolls, Shift + D opens the choice of dice. (On a button, space and Enter press that, and where a name is typed they are just letters.)
 document.addEventListener('keydown', (e) => {
