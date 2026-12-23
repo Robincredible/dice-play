@@ -17,7 +17,7 @@ interface Knock {
   bright: [soft: number, hard: number];
   /** How loud the click of two dice that hit each other is on this ground (1: as loud as anywhere). */
   pair: number;
-  /** Only for soft ground, such as a cloth, soil or grass: see addSoft. */
+  /** Only for soft ground, such as a cloth, soil, grass or water: see addSoft. */
   soft?: Soft;
 }
 
@@ -33,6 +33,8 @@ interface Soft {
   crumbs?: { level: number; ms: number; high: number };
   /** The blades of grass that a die brushes past: how loud, how long it goes on, and roughly up to which pitch (Hz). */
   rustle?: { level: number; ms: number; high: number };
+  /** Only for water: the bubble of air that a die pulls down with it. How loud, how fast it dies away, and from which pitch to which it goes up (Hz). */
+  plop?: [level: number, ms: number, from: number, to: number];
   /** The highest pitch (Hz) that is left of two dice that hit each other. */
   muffle: number;
 }
@@ -58,6 +60,12 @@ export const KNOCKS = {
     gain: 0.472, tick: [0, 0.8], bright: [1700, 4200], pair: 0.3,
     bands: [[0.136, 8], [1.515, 5], [0.985, 3.5], [0, 2], [0, 1], [0, 1]],
     soft: { slow: 6, pat: [3, 11, 380], drops: 0, crumbs: { level: 2.98, ms: 24, high: 2800 }, muffle: 1900 },
+  },
+  /** Into water: no knock at all, but a soft splash and the round plop of a bubble. No scenery is all water: src/spots.ts says where it is. */
+  water: {
+    gain: 0.327, tick: [0, 0.8], bright: [1500, 4200], pair: 0.45,
+    bands: [[0.25, 9], [0.12, 5], [0, 3], [0, 1.5], [0, 1], [0, 1]],
+    soft: { slow: 2.5, pat: [1.2, 14, 1500], drops: 0.16, plop: [0.9, 20, 430, 900], muffle: 2600 },
   },
   /** A thick, solid piece of wood: low, muted and short. Two dice click more softly here too. */
   wood: {
@@ -90,8 +98,8 @@ function rise(i: number, slow: number): number {
   return slow ? 1 - Math.exp((-1000 * i) / (slow * RATE)) : 1;
 }
 
-/** Adds what soft ground does to a tap that starts at this sample: a dull pat, and right behind it a few tiny drops of water, crumbs of soil or blades of grass. */
-function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops, crumbs, rustle }: Soft, random: () => number) {
+/** Adds what soft ground does to a tap that starts at this sample: a dull pat, and right behind it a few tiny drops of water, the plop of a bubble, crumbs of soil or blades of grass. */
+function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat: [loud, ms, high], drops, crumbs, rustle, plop }: Soft, random: () => number) {
   // The pat is noise that is smoothed twice, so only the dull part is left. That takes a lot of its volume, so it starts louder.
   const follow = 1 - Math.exp((-2 * Math.PI * high) / RATE);
   const patFade = Math.exp(-1000 / (ms * RATE));
@@ -109,6 +117,16 @@ function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat
     // A drop is a note that goes up in pitch, like a bubble.
     for (let i = 0, a = drops * hard * (0.4 + random()); i < 0.012 * RATE; i++, a *= dropFade) {
       samples[at + i]! += a * Math.sin(turn * i * (1 + i / (0.03 * RATE))) * Math.min(1, i / 20);
+    }
+  }
+  if (plop) {
+    const [level, long, from, to] = plop;
+    const size = 0.85 + random() * 0.3; // (a bigger or a smaller bubble)
+    const plopFade = Math.exp(-1000 / (long * RATE));
+    // It sounds round because the pitch goes up while it dies away. The first moments swell up, so it doesn't click.
+    for (let i = 0, turned = 0, a = level * hard; a > 1e-4 && start + i < samples.length; i++, a *= plopFade) {
+      turned += (2 * Math.PI * size * (to - (to - from) * Math.exp((-1000 * i) / (long * RATE)))) / RATE;
+      samples[start + i]! += a * Math.sin(turned) * rise(i, 2 * slow);
     }
   }
   // Crumbling soil is many tiny grains, most of them right after the hit, each a bit of noise that is brighter or duller than the next.
@@ -149,9 +167,9 @@ function addSoft(samples: Float32Array, start: number, hard: number, { slow, pat
 export function makeTake(id: KnockId, pair: boolean, random: () => number = Math.random): Float32Array<ArrayBuffer> {
   const k: Knock = KNOCKS[id];
   // When the die taps, and how hard: the hit itself, and often the next corner right behind it.
-  // (Not on soil or grass: there it sounds like an echo.)
+  // (Not on soil or grass, or in water: there it sounds like an echo.)
   const taps: [at: number, level: number][] = [[0, 1]];
-  if (!k.soft?.crumbs && !k.soft?.rustle && random() < 0.6) taps.push([0.005 + random() * 0.009, 0.3 + random() * 0.4]);
+  if (!k.soft?.crumbs && !k.soft?.rustle && !k.soft?.plop && random() < 0.6) taps.push([0.005 + random() * 0.009, 0.3 + random() * 0.4]);
   const samples = new Float32Array(Math.ceil(RATE * 0.22));
   /** By how much a sound gets softer with each sample, if it dies away in about so many milliseconds. */
   const fade = (ms: number) => Math.exp(-1000 / (ms * RATE));

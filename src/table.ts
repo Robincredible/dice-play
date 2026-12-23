@@ -5,7 +5,7 @@
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, hiding the controls in hide.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts.)
-import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Roll, type Vec3 } from './physics.js';
+import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Impact, type Roll, type Vec3 } from './physics.js';
 import { canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, rollText, score, sideText, signed, thrownSet, type Choice, type Edge } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { makeHide } from './hide.js';
@@ -14,8 +14,9 @@ import { growth } from './pixels.js';
 import { makeSaved } from './saved.js';
 import { makeShake } from './shake.js';
 import { makeSmooth } from './smooth.js';
-import type { KnockId } from './knock.js';
+import { knockOf, type SceneryId } from './scenery.js';
 import { makeDiceSound } from './sound.js';
+import { hasFire, hasWater, isFire, isWater } from './spots.js';
 import { makeTilt } from './tilt.js';
 import { makeTumble, type Tumble, type TumblingDie } from './tumble.js';
 
@@ -35,6 +36,9 @@ const BACK = 400; // going back to the table is quicker: a thrown die may hit th
 const CLOSE = 0.74;
 /** After a press on Roll the dice don't follow the phone for so long (milliseconds): they are still flying in, or the phone was shaken to roll. */
 const FLYING = 1200;
+/** A die gets into the flames of a fire when it's lower than this over the table (also in the hand), and the same die is heard there again after so long (milliseconds). */
+const LOW = 3;
+const AGAIN = 400;
 /** Dice that followed the phone have to lie still for so long before their numbers count (milliseconds), so somebody can tilt it back and forth without the card coming in between. */
 const CALM = 600;
 /** A D6 straight from the front is just a square: it leans back and aside a little, so it stays a die. */
@@ -51,8 +55,8 @@ export interface Table {
   choose(): void;
   /** Lays the chosen dice in the middle without a roll, their highest number up, ready to tap or grab. */
   lay(): void;
-  /** Changes what the dice sound like, to fit what they roll on. */
-  sound(id: KnockId): void;
+  /** Says which scenery the dice roll on now: they sound like its ground, wet in its water, and stir up its fires. */
+  scenery(id: SceneryId): void;
 }
 
 /** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), whether it doesn't count (the lower D20 with advantage, the higher one with disadvantage), its look, its place among the chosen dice (-1: it isn't chosen any more, it only still lies there), whether its number was on a card already, and whether it glows (a D20 that just came up 20). */
@@ -125,6 +129,9 @@ export function makeTable(el: HTMLElement): Table {
   let busy = false; // dice are being held, thrown or rolling (one that lies still can be grabbed all the same)
   let picked = -1; // which of the chosen dice the next look is for (-1: all of them)
   let frame = 0;
+  let ground: SceneryId = 'default';
+  /** Where each moving die was in the last picture and when, whether that was in a fire, and when that was last heard. */
+  const trails = new WeakMap<Die | Hand, { at: Vec3; time: number; hot: boolean; heard: number }>();
   let later: ReturnType<typeof setTimeout> | undefined; // the timer of getReady()
   /** Stops the sounds that are still planned (set when there are any). */
   let hush = () => {};
@@ -259,6 +266,40 @@ export function makeTable(el: HTMLElement): Table {
     }
   }
 
+  // ---- Water and fire
+
+  /** Whether a hit is in the water of the scenery. */
+  function wet(h: Impact): boolean {
+    if (h.z === undefined || !ready) return false;
+    const { x, y } = ready.onScreen([h.x, 0, h.z], MIDDLE);
+    return isWater(ground, x, y, el.clientWidth, el.clientHeight);
+  }
+
+  /** Looks where a moving die is, picture by picture, and lets the flames be heard when it gets into a fire. The faster it goes, the louder. */
+  function singe(die: Die | Hand, at: Vec3, now: number) {
+    if (!ready || !hasFire(ground)) return;
+    const seen = trails.get(die);
+    const was = seen && now - seen.time < 1000 ? seen : null; // (longer ago: it lay still in between)
+    /** Whether it's in a fire at some place. */
+    const burns = (p: Vec3) => {
+      const { x, y } = ready!.onScreen(p, MIDDLE);
+      return p[1] < LOW && isFire(ground, x, y, el.clientWidth, el.clientHeight);
+    };
+    const hot = burns(at);
+    let heard = seen?.heard ?? -AGAIN;
+    if (was) {
+      const way: Vec3 = [at[0] - was.at[0], at[1] - was.at[1], at[2] - was.at[2]];
+      // (Also in between, because a fast die can jump over a small fire from one picture to the next.)
+      const through = hot || [0.25, 0.5, 0.75].some((m) => burns([was.at[0] + way[0] * m, was.at[1] + way[1] * m, was.at[2] + way[2] * m]));
+      if (through && !was.hot && now - heard >= AGAIN) {
+        heard = now;
+        const speed = (Math.hypot(...way) * 1000) / Math.max(1, now - was.time);
+        sound.flare(at[0], Math.min(1, 0.4 + speed / 25) / Math.sqrt(thrown?.dice.length || 1));
+      }
+    }
+    trails.set(die, { at, time: now, hot, heard });
+  }
+
   // ---- Drawing
 
   /** Moves the die in the hand along: it follows the pointer a tiny bit late, and tumbles the way the hand moves. Gives what to draw. */
@@ -295,6 +336,7 @@ export function makeTable(el: HTMLElement): Table {
       for (const d of t.dice) {
         const ago = over(d, now);
         const { position, rotation, spot } = poseOf(d, ago + d.roll.seconds, m);
+        if (!m && (ago < 0 || live)) singe(d, position, now);
         // Lying still: its number lights up over a quarter of a second.
         const light = d.lit ? 1 : Math.max(0, Math.min(1, ago * 4));
         if (light < 1 || ago < 0) moving = true;
@@ -304,7 +346,7 @@ export function makeTable(el: HTMLElement): Table {
         shots.push({ type: d.type, position, rotation, design: d.design, spot, won: d.roll.number, light: Math.max(light, live ? m : 0) * (1 - gone), solid: 1 - 0.65 * gone, close: m });
       }
     }
-    if (hand && ready) { shots.push(carry(hand, now)); moving = true; }
+    if (hand && ready) { shots.push(carry(hand, now)); singe(hand, hand.position, now); moving = true; }
     // (Dice further from the camera first, so a nearer one covers them.)
     shots.sort((a, b) => dot(a.position, TO_CAMERA) - dot(b.position, TO_CAMERA));
     const many = (t?.dice.length || 0) + (hand ? 1 : 0);
@@ -835,7 +877,9 @@ export function makeTable(el: HTMLElement): Table {
       if (!rest[i]!.moved) return; // (nothing hits this one: it just lies there)
       Object.assign(d, { roll: rest[i]!, from: calm ? rest[i]!.seconds : 0, start, lit: others[i]!.lying });
     });
-    t.dice.push({ type: h.type, design: h.design, place: h.place, roll: roll!, from: calm ? roll!.seconds : 0, start, grip: null });
+    const flying: Die = { type: h.type, design: h.design, place: h.place, roll: roll!, from: calm ? roll!.seconds : 0, start, grip: null };
+    if (trails.has(h)) trails.set(flying, trails.get(h)!); // (let go right over a fire: that was heard already)
+    t.dice.push(flying);
     hush();
     // (The sound may take a moment longer here than in throwDice, because the dice don't wait for it: it joins in where they are.)
     if (!calm) void sound.unlock(1000).then((loud) => { if (loud && thrown === t && !hand && !live) playSounds([roll!, ...rest.filter((r) => r.moved)], (performance.now() - start) / 1000); });
@@ -861,5 +905,11 @@ export function makeTable(el: HTMLElement): Table {
 
   /** Lays the dice down, and only notes it when that fails. */
   const lay = () => { layDice().catch((err) => console.warn(err)); };
-  return { roll, choose, lay, sound: (id) => { sound.use(id); getReady(); } };
+  /** Another scenery shows: another ground, and maybe water and fires. */
+  const scenery = (id: SceneryId) => {
+    ground = id;
+    sound.use(knockOf(id), hasWater(id) ? wet : null, hasFire(id));
+    getReady();
+  };
+  return { roll, choose, lay, scenery };
 }
