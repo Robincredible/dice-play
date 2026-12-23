@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
+import { momentOf, canHaveAdvantage, DICE_TYPES, MOST_PAST, readBonus, readLooks, readPast, readSet, score, setText, sideText, signed, thrownSet, total, withRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
@@ -328,6 +328,12 @@ test('a bonus is added, and with advantage only the higher D20 counts', () => {
   const natural = (advantage: boolean, bonus: number, ...numbers: number[]) => score(numbers.map((number) => ({ type: 'd20', number })), { bonus, advantage }).natural;
   assert.deepEqual([natural(false, 5, 20), natural(true, 0, 20, 3), natural(true, 0, 1, 1)], [true, true, true]);
   assert.deepEqual([natural(false, 1, 19), natural(true, 0, 1, 3), natural(false, 0, 20, 20)], [false, false, false]);
+  // The chime and the thud also come with other dice on the table, but never for a D20 that doesn't count.
+  /** The moments of these dice. */
+  const moments = (advantage: boolean, ...dice: [DieType, number][]) => score(dice.map(([type, number]) => ({ type, number })), { bonus: 3, advantage }).dice.map(momentOf);
+  assert.deepEqual(moments(false, ['d20', 20], ['d20', 1], ['d20', 19], ['d12', 1]), ['crit', 'fumble', null, null]);
+  assert.deepEqual(moments(true, ['d20', 1], ['d20', 20]), [null, 'crit']);
+  assert.deepEqual(moments(true, ['d20', 1], ['d20', 1]), ['fumble', null]);
 });
 
 test('advantage throws a second D20 when there is one, and never more than six dice', () => {

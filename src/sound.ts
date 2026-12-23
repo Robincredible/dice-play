@@ -2,6 +2,7 @@
 // (no sound files). A hit is three things at once: a very short burst of noise (the click), a few
 // quickly fading high notes (the hard plastic ringing) and a low thump (the table). Two dice
 // hitting each other sound higher, and without the thump.
+import { playMoment } from './moment.js';
 import type { Impact } from './physics.js';
 
 /** The hits of the next so many seconds are made ready, and that is looked at again every so many milliseconds. */
@@ -14,6 +15,8 @@ export interface DiceSound {
   unlock(): Promise<boolean>;
   /** Plays the hits, the first of them `from` seconds into the roll. Volume 0 to 1. Gives a function that stops the ones still to come. */
   play(impacts: Impact[], from: number, volume: number): () => void;
+  /** Plays the chime for a 20 or the thud for a 1 (moment.ts), if sound is allowed right now. Gives a function that stops it. */
+  moment(which: 'crit' | 'fumble'): () => void;
 }
 
 /** Makes the dice sounds (nothing is opened until the first roll). */
@@ -100,5 +103,7 @@ export function makeDiceSound(): DiceSound {
       // (Quickly but not at once, which would click.)
       return () => { clearTimeout(timer); master.gain.setTargetAtTime(0, c.currentTime, 0.01); };
     },
+    /** (With the sound device asleep the notes would wait, and play at some later roll: then there are none.) */
+    moment: (which) => (ctx?.state === 'running' ? playMoment(ctx, which) : () => {}),
   };
 }
