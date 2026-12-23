@@ -19,6 +19,8 @@ interface Knock {
   echoes: [ms: number, level: number][];
   /** The highest pitch (Hz) that is left of the softest hit, and of the hardest: a soft hit sounds duller. */
   bright: [soft: number, hard: number];
+  /** How loud the click of two dice that hit each other is on this ground (1: as loud as anywhere). */
+  pair: number;
 }
 
 /** The notes of a die, in bands from low (what it lands on) to high (the die itself): from and to (Hz), and how many notes. */
@@ -28,25 +30,25 @@ const BANDS: [from: number, to: number, notes: number][] = [[180, 500, 3], [500,
 export const KNOCKS = {
   /** Short, dry clicks close together, like dice on a hard game table. */
   dry: {
-    gain: 0.465, tick: [0.15, 0.4], bounces: { count: 4, gap: 30, closer: 0.86, softer: 0.62 }, bright: [5000, 14000],
+    gain: 0.465, tick: [0.15, 0.4], bounces: { count: 4, gap: 30, closer: 0.86, softer: 0.62 }, bright: [5000, 14000], pair: 1,
     bands: [[0, 8], [0.006, 5], [0.555, 3], [0.994, 2.2], [0.25, 2], [0, 1.5]],
     echoes: [[6, 0.06]],
   },
   /** Lower and warmer: a wooden table. */
   wood: {
-    gain: 0.175, tick: [0.15, 0.6], bounces: { count: 4, gap: 46, closer: 0.82, softer: 0.6 }, bright: [4000, 12000],
+    gain: 0.175, tick: [0.15, 0.6], bounces: { count: 4, gap: 46, closer: 0.82, softer: 0.6 }, bright: [4000, 12000], pair: 1,
     bands: [[0.254, 16], [1.137, 11], [1.321, 7], [0.608, 5], [0.264, 3], [0.168, 1.5]],
     echoes: [[4, 0.22], [8, 0.17], [13, 0.12], [20, 0.08], [31, 0.05]],
   },
-  /** Bright and hard, with the echo of a big room. */
+  /** Thick and muted, like a heavy slab of stone: low, short and quiet, with only a hint of an echo. The bright click of two dice would stand out, so that is softer here. */
   stone: {
-    gain: 0.289, tick: [0.35, 0.3], bounces: { count: 5, gap: 48, closer: 0.84, softer: 0.68 }, bright: [6000, 16000],
-    bands: [[0, 8], [0.197, 6], [0.515, 6], [0.791, 7], [0.645, 5], [0.342, 2.5]],
-    echoes: [[19, 0.16], [33, 0.14], [52, 0.1], [77, 0.07], [108, 0.045]],
+    gain: 0.202, tick: [0.12, 0.8], bounces: { count: 3, gap: 42, closer: 0.8, softer: 0.5 }, bright: [2500, 7500], pair: 0.55,
+    bands: [[0.149, 9], [0.783, 6], [1.093, 4], [0.647, 2.5], [0.195, 1.5], [0.038, 1]],
+    echoes: [[19, 0.06], [37, 0.04]],
   },
   /** A dull thud on grass, which stops the bouncing soon. */
   earth: {
-    gain: 0.577, tick: [0.1, 1.5], bounces: { count: 2, gap: 36, closer: 0.7, softer: 0.4 }, bright: [2500, 7000],
+    gain: 0.577, tick: [0.1, 1.5], bounces: { count: 2, gap: 36, closer: 0.7, softer: 0.4 }, bright: [2500, 7000], pair: 1,
     bands: [[0.394, 12], [0.588, 7], [0.385, 4], [0.241, 2.5], [0.096, 1.5], [0.032, 1]],
     echoes: [],
   },
@@ -152,7 +154,7 @@ export function playHit(c: AudioContext, out: AudioNode, at: number, h: Impact, 
   tone.Q.value = 0.5;
   tone.frequency.value = k.bright[0]! * (k.bright[1]! / k.bright[0]!) ** h.force;
   const volume = c.createGain();
-  volume.gain.value = k.gain * h.force ** 1.15;
+  volume.gain.value = k.gain * h.force ** 1.15 * (h.dice ? KNOCKS[id].pair : 1);
   const pan = c.createStereoPanner();
   pan.pan.value = Math.max(-0.7, Math.min(0.7, h.x / 10));
   sound.connect(tone).connect(volume).connect(pan).connect(out);
