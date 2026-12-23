@@ -58,7 +58,7 @@ A roll goes through the files in this order:
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
    With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. Nothing but gravity, the table and the other dice moves them. It's fair because dice that were held up close first fall down turning at random, before any tilt can work on them.
 4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
-5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a dry click with a few little bounces, or wood, stone or earth to fit the scenery. There are no sound files. The recipes were tuned by measuring recordings of real dice.
+5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a dry click with a few little bounces, or wood, stone or earth to fit the scenery. There are no sound files. The recipes were tuned by measuring recordings of real dice. `src/sound.ts` also wakes the sound up when you come back from another tab or app, because Safari doesn't always do that by itself.
 
 | File | What it's for |
 | --- | --- |
@@ -80,6 +80,7 @@ A roll goes through the files in this order:
 | `scripts/make-pictures.mjs` | Makes the little dice pictures and the icons from the real 3D dice |
 | `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
+| `test/sound.test.ts` | The tests of the sound coming back, with a pretend browser that behaves like Safari |
 | `test/dice.test.ts` | The tests of the dice and of the small choices the page makes |
 | `test/browser/page.spec.ts` | The browser check: whether the page works for a visitor. `playwright.config.ts` says how it runs |
 | `test/serve.test.ts` | The tests of that small web server |
