@@ -8,6 +8,7 @@ import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, makeJar, tipped } from '../src/tilt.ts';
 import { makeTumble, type Glass } from '../src/tumble.ts';
+import { moveApart, type Grown } from '../src/apart.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
 import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
@@ -429,6 +430,27 @@ test('with a glass, bouncing the phone like a racket brings dice up to it again 
     for (let i = 0; i < many * 40; i++) counts[juggle(type, 0.9, 1, random).number]!++;
     assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
   }
+});
+
+test('dice that are drawn bigger near the glass make room for each other, and ones on the table stay', () => {
+  /** Leaves every place as it is. */
+  const keep = (at: Vec3) => at;
+  /** How far two places are from each other. */
+  const between = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  // Six dice in two rows, really just beside each other, and drawn with only a third of that between them.
+  const dice: Grown[] = Array.from({ length: 6 }, (_, i) => {
+    const from: Vec3 = [(i % 2) * 2.1, 5, Math.floor(i / 2) * 2.1];
+    return { from, at: [from[0] / 3, 20, from[2] / 3], reach: 1, part: 1 };
+  });
+  const places = moveApart(dice, keep);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) assert.ok(between(places[i]!, places[j]!) > 1.9, `${i} and ${j}`);
+  // Right on top of each other they still get apart.
+  const [a, b] = moveApart([{ ...dice[0]!, at: [0, 20, 0] }, { ...dice[1]!, at: [0, 20, 0] }], keep);
+  assert.ok(between(a!, b!) > 1.9);
+  // One that lies on the table doesn't make room, and nothing moves when none has jumped.
+  assert.deepEqual(moveApart([{ ...dice[0]!, part: 0 }, dice[1]!], keep)[0], dice[0]!.at);
+  const flat = dice.map((d) => ({ ...d, part: 0 }));
+  assert.deepEqual(moveApart(flat, keep), flat.map((d) => d.at));
 });
 
 test('a shake throws lying dice up, and is fair, also when they only lay there', () => {

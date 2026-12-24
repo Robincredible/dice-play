@@ -85,6 +85,7 @@ A roll goes through the files in this order:
 | `src/flare.ts` | The whoosh of a die that goes through a fire |
 | `src/spots.ts` | Where the water and the fires are in the sceneries |
 | `src/moved.ts` | Brings along what a browser saved when this page was still called Dice Play |
+| `src/apart.ts` | Makes room between dice that are drawn bigger near the glass |
 | `src/tumble.ts` | Drops the dice and moves them when the phone is tilted, flicked, swung or shaken |
 | `src/tilt.ts` | Tells which side of the phone is the lowest, and when it was really tilted, flicked or swung |
 | `src/shake.ts` | Tells when a phone is shaken |

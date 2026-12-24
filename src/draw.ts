@@ -123,6 +123,8 @@ export interface DieView {
   inFront(x: number, y: number, behind: number): Vec3;
   /** Where to draw a die that jumped up so much of the way to the glass (0 to 1): there it's as big as one that lies on it, at about the same point of the screen. */
   lift(position: Vec3, part: number): Vec3;
+  /** Brings a place where a die shall be drawn back behind the glass and between the sides of the picture, but never further than where it would have been drawn (`at`). */
+  keep(place: Vec3, at: Vec3): Vec3;
   /** Where on the table a die is seen, and how big (pixels from the top left; `size` is its width). */
   onScreen(position: Vec3, spot: Spot): { x: number; y: number; size: number };
   /** Where a die is held up to the camera so that it's seen this big (pixels) at a point of the screen (-1 to 1; or leave it in the middle and move it with a spot, then it's seen straight from the front). */
@@ -732,6 +734,8 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
     const [near, right, up] = [far - depth, x * LENS * wide * depth, y * LENS * depth];
     return [right, near * S + up * C, near * C - up * S];
   };
+  /** The other way round: how far a place is to the right and up in the picture, and from the camera. */
+  const seenAt = ([x, y, z]: Vec3): Vec3 => [x, y * C - z * S, far - (y * S + z * C)];
   /** project() in the shaders the other way round: from a point of the screen to the place at a height. */
   const under = (x: number, y: number, height: number): Vec3 => {
     const z = (y * LENS * (far - height * S) - height * C) / (y * LENS * C - S);
@@ -844,13 +848,24 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
     under,
     inFront: (x, y, behind) => seenFrom(x, y, deep + behind),
     /** A jump is only a few dice high, but the glass is much further from the table. So the higher a die is, the more it's brought nearer. It grows evenly then, and moves in from the edge as far as its size needs. */
-    lift([x, y, z], part) {
-      if (!part) return [x, y, z];
-      const depth = far - (y * S + z * C);
+    lift(position, part) {
+      if (!part) return position;
+      const [right, up, depth] = seenAt(position);
       const near = 1 / (1 / depth + (1 / (deep + 0.8) - 1 / depth) * part);
       /** How far out a die's middle can be at this distance, compared to where it was. */
       const room = (tall: number) => Math.min(1, Math.max(0, 1 - 0.7 / tall / near) / Math.max(0.1, 1 - 0.7 / tall / depth));
-      return seenFrom((x / LENS / wide / depth) * room(LENS * wide), ((y * C - z * S) / LENS / depth) * room(LENS), near);
+      return seenFrom((right / LENS / wide / depth) * room(LENS * wide), (up / LENS / depth) * room(LENS), near);
+    },
+    /** (0.7 and 0.8 as in lift.) */
+    keep(place, at) {
+      const [[right, up, there], [outX, outY, was]] = [seenAt(place), seenAt(at)];
+      const depth = Math.max(there, Math.min(deep + 0.8, was));
+      /** A distance from the middle of the picture as a part of its half, within the edge. `tall`: how much of that is seen for each step away. */
+      const within = (to: number, out: number, tall: number) => {
+        const most = Math.max(0, 1 - 0.7 / tall / depth, Math.abs(out) / tall / was);
+        return Math.max(-most, Math.min(most, to / tall / depth));
+      };
+      return seenFrom(within(right, outX, LENS * wide), within(up, outY, LENS), depth);
     },
     /** The same sums as project() in the shaders, in pixels. */
     onScreen([x, y, z], spot) {
