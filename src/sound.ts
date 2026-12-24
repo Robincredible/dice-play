@@ -21,14 +21,14 @@ export interface DiceSound {
   mute(on: boolean): void;
   /** Gets sound ready; call it right in the click or key press (browsers only allow sound then). Says whether sound works, after at most `wait` milliseconds (a fifth of a second if you don't say). */
   unlock(wait?: number): Promise<boolean>;
-  /** Plays the hits, the first of them `from` seconds into the roll. Volume 0 to 1. Gives a function that stops the ones still to come. */
-  play(impacts: Impact[], from: number, volume: number): () => void;
+  /** Plays the hits, the first of them `from` seconds into the roll. Volume 0 to 1. `on`: what they land on, if it isn't the ground of the scenery. Gives a function that stops the ones still to come. */
+  play(impacts: Impact[], from: number, volume: number, on?: KnockId): () => void;
   /** Chooses what the dice sound like from the next hit on. `wet` says which hits are in water, if there is any; `fire` whether there are fires to get ready for. */
   use(id: KnockId, wet?: ((h: Impact) => boolean) | null, fire?: boolean): void;
   /** Plays the flames that a die stirs up right now, in step with `force` (0 to 1) and at `x` on the table. */
   flare(x: number, force: number): void;
-  /** Works out a bit of the chosen sound ahead of the next roll. Gives false when all of it is ready. */
-  prepare(): boolean;
+  /** Works out a bit of the chosen sound ahead of the next roll, and of another one that may be needed. Gives false when all of it is ready. */
+  prepare(also?: KnockId): boolean;
   /** Plays the pop for a 20 or the thud for a 1 (moment.ts), if sound is allowed right now. Gives a function that stops it. */
   moment(which: 'crit' | 'fumble'): () => void;
 }
@@ -120,7 +120,7 @@ export function makeDiceSound(): DiceSound {
      * Plans the hits on the sound clock, so they stay in step with the picture. Six dice make up to a hundred
      * hits. All at once, they would hold up the start of the roll, so only the next few are made, and the rest on the way.
      */
-    play(impacts, from, volume) {
+    play(impacts, from, volume, on) {
       if (!ctx || !out || ctx.state !== 'running' || volume <= 0) return () => {}; // (asleep: these hits are over by the time it wakes up)
       const c = ctx;
       const through = out;
@@ -139,7 +139,7 @@ export function makeDiceSound(): DiceSound {
         while (left.length && start + left[0]!.t - from < c.currentTime + AHEAD) {
           const h = left.shift()!;
           const at = start + h.t - from;
-          if (at > c.currentTime - 0.05) playHit(c, master, Math.max(at, c.currentTime), h, isWet?.(h) ? 'water' : knock);
+          if (at > c.currentTime - 0.05) playHit(c, master, Math.max(at, c.currentTime), h, on ?? (isWet?.(h) ? 'water' : knock));
         }
         if (left.length) timer = setTimeout(plan, AGAIN);
       };
@@ -149,7 +149,7 @@ export function makeDiceSound(): DiceSound {
     },
     /** Changes the sound (hits that were made ready already, half a second at most, keep the old one). */
     use(id, wet = null, fire = false) { [knock, isWet, hasFire] = [id, wet, fire]; },
-    prepare: () => prepareKnock(knock) || (isWet !== null && prepareKnock('water')) || (hasFire && prepareFlare()),
+    prepare: (also) => prepareKnock(knock) || (also !== undefined && prepareKnock(also)) || (isWet !== null && prepareKnock('water')) || (hasFire && prepareFlare()),
     /** (With the sound device asleep there is nothing to hear, as with the moments below.) */
     flare(x, force) { if (out && ctx?.state === 'running') playFlare(ctx, out, x, force); },
     /** (With the sound device asleep the notes would wait, and play at some later roll: then there are none.) */

@@ -205,7 +205,7 @@ export function makeTable(el: HTMLElement): Table {
     later = setTimeout(() => {
       if (busy || !ready) return; // (throwDice does what is left)
       const looks = myLooks();
-      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare()) getReady();
+      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare(realistic.on() ? 'glass' : undefined)) getReady();
     }, 60);
   }
 
@@ -932,7 +932,7 @@ export function makeTable(el: HTMLElement): Table {
     const hits = l.tumble.go((now - l.last) / 1000, tilt.lean(), tilt.over());
     l.last = now;
     l.still = l.tumble.still() ? l.still || now : 0;
-    if (hits.length) sound.play(hits.sort((a, b) => b.force - a.force).slice(0, MOST_DICE), 0, 1 / Math.sqrt(l.dice.size));
+    if (hits.length) sound.play(hits.sort((a, b) => b.force - a.force).slice(0, MOST_DICE), 0, 1 / Math.sqrt(l.dice.size), tilt.over() ? 'glass' : undefined);
     for (const [d, die] of l.dice) {
       const rested = d.roll.seconds < Infinity;
       if (die.rests() === rested) continue;
