@@ -10,7 +10,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
 - **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt or flick it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
-- **Natural 20s and 1s get their moment:** a D20 that lands on 20 glows and chimes, one on 1 gets a sad little thud. (Not the D20 that is left out with advantage or disadvantage.)
+- **Natural 20s and 1s get their moment:** a D20 that lands on 20 glows, with a pop and a sparkle, one on 1 gets a sad little thud. (Not the D20 that is left out with advantage or disadvantage.)
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
 ## How to play
@@ -70,7 +70,7 @@ A roll goes through the files in this order:
 | File | What it's for |
 | --- | --- |
 | `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus, advantage and disadvantage), which look each die has, and reading what was saved |
-| `src/moment.ts` | The chime for a natural 20 and the sad thud for a natural 1 |
+| `src/moment.ts` | The pop for a natural 20 and the sad thud for a natural 1 |
 | `src/history.ts` | The list of recent rolls |
 | `src/saved.ts` | The list of rolls saved under a name |
 | `src/panels.ts` | Lets the Escape key close the list that was opened last |

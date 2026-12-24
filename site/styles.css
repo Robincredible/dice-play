@@ -54,7 +54,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
 /* What you grab a lying die by (no scrolling there). */
 .dice-grip { position: absolute; z-index: 2; border-radius: 50%; cursor: grab; touch-action: none; }
-/* A D20 that came up 20: light with rays bursts out from behind it and fades away. It waits as long as the chime (WAIT in
+/* A D20 that came up 20: light with rays bursts out from behind it and fades away. It waits as long as the sound (WAIT in
    src/moment.ts), while the die comes close. Only its size, turn and opacity change, so the browser draws it once. */
 .dice-grip.crit { z-index: 1; }
 .dice-grip.crit::before, .dice-grip.crit::after { content: ""; position: absolute; inset: -55%; border-radius: 50%; pointer-events: none; opacity: 0; animation: glow 2s .4s ease-out; }

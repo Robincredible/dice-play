@@ -29,7 +29,7 @@ export interface DiceSound {
   flare(x: number, force: number): void;
   /** Works out a bit of the chosen sound ahead of the next roll. Gives false when all of it is ready. */
   prepare(): boolean;
-  /** Plays the chime for a 20 or the thud for a 1 (moment.ts), if sound is allowed right now. Gives a function that stops it. */
+  /** Plays the pop for a 20 or the thud for a 1 (moment.ts), if sound is allowed right now. Gives a function that stops it. */
   moment(which: 'crit' | 'fumble'): () => void;
 }
 
