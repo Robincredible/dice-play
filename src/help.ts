@@ -9,7 +9,7 @@ const LINES: [string, string][] = [
   ['Choose dice', 'On the card, tap a die to add one, and the minus over it to take one away. Six is the most, unless you press No dice limit. Then it is a hundred, but many dice can make your device slow and hot, or crash the page.'],
   ['D%', 'A D10 with tens. Roll it together with a D10 for a number from 1 to 100.'],
   ['Advantage and disadvantage', 'Rolls two D20s, and only the higher or the lower one counts. On a phone they are called Adv and Dis.'],
-  ['Shake and Gravity', 'Only on a phone or tablet. With Shake on, shake it to roll. With Gravity on, the dice slide and tumble when you tilt it.'],
+  ['Shake and Gravity', 'Only on a phone or tablet. With Shake on, shake it to roll. With Gravity on, the dice slide and tumble when you tilt or swing it. With both on, a shake throws them around.'],
   ['Saved rolls', 'Give your dice and bonus a name, such as Sword attack, and roll them with one tap.'],
 ];
 
