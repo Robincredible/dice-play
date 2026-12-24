@@ -106,8 +106,8 @@ export interface DieShot { type: DieType; position: Vec3; rotation: Quat; design
 
 /** The drawing side of the dice. */
 export interface DieView {
-  /** Measures the table (call before drawing when its size may have changed). */
-  resize(): void;
+  /** Measures the table (call before drawing when its size may have changed), and stands back far enough for so many dice: a heap needs a bigger table. */
+  resize(dice?: number): void;
   /** Gets everything ready to draw this die: its shape and the picture with its numbers. That takes a moment the first time, so do it before the die starts to move. True when there was something to do. */
   prepare(type: DieType, design: DieDesign): boolean;
   /** Draws all these dice (none = an empty canvas). `still`: nothing moves any more, so this one picture may take longer and is made as sharp as the screen can show. `level`: how light to draw moving dice (see STEPS). */
@@ -125,6 +125,7 @@ export interface DieView {
 }
 
 const LENS = Math.tan((28 / 2) * Math.PI / 180); // the camera sees 28 degrees, top to bottom
+const ROOMY = 10; // so many dice have enough room on the table at their usual size
 const TILT = (60 * Math.PI) / 180; // it looks down on the table by 60 degrees, so the top number is easy to read
 /** From the table to the camera, and what is up in the picture. */
 export const TO_CAMERA: Vec3 = [0, Math.sin(TILT), Math.cos(TILT)];
@@ -717,12 +718,12 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   };
 
   return {
-    /** A die is about a fifth of the table's shorter side, within limits. (The upper one grows with a big screen.) */
-    resize() {
+    /** A die is about a fifth of the table's shorter side, within limits. (The upper one grows with a big screen.) From ROOMY dice on they get smaller, so that together they take the same room. */
+    resize(dice = 1) {
       const w = table.clientWidth || 1;
       const h = table.clientHeight || 1;
       wide = w / h;
-      far = h / Math.max(88, Math.min(220 * growth(w, h), Math.min(w, h) * 0.21)) / LENS;
+      far = h / Math.max(88, Math.min(220 * growth(w, h), Math.min(w, h) * 0.21)) / Math.min(1, Math.sqrt(ROOMY / dice)) / LENS;
     },
     /** Makes what isn't there yet. (Drawing would do the same, but then it's late for the picture.) */
     prepare(type, design) {

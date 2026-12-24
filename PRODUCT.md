@@ -29,7 +29,7 @@ The dice feel real. You can grab, throw and tilt them, they bump into each other
 - No accounts and no tracking. Nothing is sent anywhere, and the page loads only its own files.
 - Works offline after the first visit.
 - Plain TypeScript, without a framework and without packages that the page itself needs.
-- At most six dice at once: D4, D6, D8, D10, D% (tens), D12 and D20.
+- At most six dice at once (D4, D6, D8, D10, D% (tens), D12 and D20), unless someone switches that limit off. Then a hundred, with a warning.
 - Visitors don't get a question about the motion sensor when they arrive. It comes only when they switch on Shake or Gravity.
 
 ## Brand Commitments

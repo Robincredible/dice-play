@@ -54,8 +54,8 @@ export interface Smooth {
   still(): void;
 }
 
-/** Makes the watcher, for at most `most` dice. */
-export function makeSmooth(most: number): Smooth {
+/** Makes the watcher, for at most `most` dice (more count as that many). `tooMuch` hears of a roll that wasn't smooth although it had the lightest graphics already, and how many dice that was. */
+export function makeSmooth(most: number, tooMuch: (dice: number) => void): Smooth {
   let levels = readLevels(localStorage.getItem(KEY), most, Date.now());
   let gaps: number[] = [];
   let last = 0; // when the last picture was drawn (0: nothing moved before)
@@ -94,6 +94,7 @@ export function makeSmooth(most: number): Smooth {
       // (Not right away: the sharp last picture is being drawn.)
       wait = setTimeout(() => listen((beat) => {
         if (!fellBehind(roll, beat)) return;
+        if (levels[Math.min(most, dice) - 1] === LIGHTEST) tooMuch(dice);
         levels = lighter(levels, Math.min(most, dice));
         localStorage.setItem(KEY, `${Date.now()}:${levels.join(',')}`);
       }), 1000);

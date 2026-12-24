@@ -313,6 +313,9 @@ const MAX_SECONDS = 5;
 const MAX_SECONDS_GROUP = 8; // (several dice keep each other going a bit longer)
 const TIRED = 2.2; // from this many seconds on, dice thrown together slow down sooner
 const QUIET = 24; // a die that hardly moves for this many steps has stopped
+const HANDFUL = 6; // more dice than this are a heap (see calmDown and rollDice)
+const LOOK = 8; // in a heap, which dice are near each other is looked up again after so many steps
+const NEAR = 5; // and this near counts: no two dice get from further apart to touching in that time
 
 /** An edge of the table, seen from above: the die's middle stays where x·nx + z·nz is at most `far`. */
 export interface Wall { nx: number; nz: number; far: number }
@@ -498,6 +501,22 @@ export const makeBody = ({ shape, start, lying = false }: Player): Body => ({
 /** Every two of these dice. */
 export const pairUp = (bodies: Body[]): Pair[] => bodies.flatMap((a, k) => bodies.slice(k + 1).map((b) => ({ a, b, gap: null })));
 
+/** Only the pairs of dice that could touch each other soon. */
+export const nearby = (all: Pair[]): Pair[] => all.filter(({ a, b }) => (a.pos[0] - b.pos[0]) ** 2 + (a.pos[1] - b.pos[1]) ** 2 + (a.pos[2] - b.pos[2]) ** 2 < NEAR * NEAR);
+
+/**
+ * Helps a die in a heap to come to rest. So many dice keep bumping and leaning on each other for a long time, so the
+ * longer it takes the harder it gets to roll on, and one that hardly moves is laid down on the side it's nearest to. That's
+ * just as fair: it depends on how the die is turned, and never on what is written on it.
+ */
+function calmDown(b: Body, late: number) {
+  const slow = Math.max(0.94, 1 - late * 0.012);
+  b.spin = [b.spin[0] * slow, b.spin[1], b.spin[2] * slow];
+  if (b.lying || Math.hypot(...b.vel) > 1.5 || Math.hypot(...b.spin) > 2) return;
+  b.rot = blend(b.rot, flatEnd(b), Math.min(0.05, late * 0.02));
+  b.corners = b.shape.corners.map((c) => rotate(b.rot, c));
+}
+
 /**
  * Works out one throw of one or more dice: they fly, bounce, tumble, hit each other and come to rest.
  * With `walls` they also bounce off the edges of the table. Null when not all of them have stopped in time.
@@ -505,11 +524,13 @@ export const pairUp = (bodies: Body[]): Pair[] => bodies.flatMap((a, k) => bodie
 function throwAll(players: Player[], walls: Wall[] = []): Body[] | null {
   const bodies = players.map(makeBody);
   const all = pairUp(bodies);
+  let near = all; // (in a heap most dice are far apart, and looking at every two of them in every step would take too long)
   for (let i = 0; bodies.some((b) => !b.rests); i++) {
     const now = i * STEP;
     if (now > (bodies.length > 1 ? MAX_SECONDS_GROUP : MAX_SECONDS)) return null;
     if (i % KEEP === 0) for (const b of bodies) b.path.push({ position: b.pos, velocity: b.vel, rotation: b.rot, spin: b.spin });
-    stepAll(bodies, all, walls, now);
+    if (bodies.length > HANDFUL && i % LOOK === 0) near = nearby(all);
+    stepAll(bodies, near, walls, now);
   }
   return bodies;
 }
@@ -631,6 +652,7 @@ export function stepAll(bodies: Body[], all: Pair[], walls: Wall[], now: number)
     // (Several dice keep bumping each other along, so after a while they roll on a bit less easily.)
     const slow = bodies.length > 1 && now > TIRED ? 0.993 : 0.9992;
     b.spin = [sx * slow, sy * 0.997, sz * slow];
+    if (bodies.length > HANDFUL && now > TIRED) calmDown(b, now - TIRED);
   }
   // Dice that sank into each other move apart a bit (one that rests stays where it is).
   for (const { a, b, n, depth } of pairs) {
@@ -787,16 +809,20 @@ const GROUP_TRIES = 30;
 export function rollDice(types: DieType[], speed: number, walls: Wall[], random: () => number = Math.random): Roll[] {
   // (Twice as fast gets a die three times as far.)
   const far = ((speed / 16) ** 1.6 * types.reduce((n, type) => n + TRAVEL[type], 0)) / types.length;
+  // A handful leaves the hand two by two. A heap is about as wide as it's long, or the last dice would start very far away, but not wider than the table.
+  const heap = types.length > HANDFUL;
+  const room = 2 * Math.min(...walls.filter((w) => Math.abs(w.nx) > 0.7).map((w) => w.far));
+  const across = heap ? Math.max(2, Math.min(Math.floor((room - 1) / 2.3), Math.round(Math.sqrt(types.length * 0.8)))) : 2;
   for (let i = 0; i < GROUP_TRIES; i++) {
     const heading = (random() - 0.5) * 0.7;
-    // Places in the hand: two next to each other, and the next two behind them. Who goes where is drawn.
+    // Places in the hand: two (or in a heap more) next to each other, and the next ones behind them. Who goes where is drawn.
     const places = types.map((_, k) => ({ k, draw: random() })).sort((a, b) => a.draw - b.draw).map((p) => p.k);
     const players = types.map((type, k): Player => {
       const place = places[k]!;
       // (They aim a little at each other, or they'd fly side by side.)
-      const side = places.length === 1 ? 0 : place % 2 ? 1 : -1;
-      const start = launchFromBehind(random, speed, heading - side * 0.06 + (random() - 0.5) * 0.2);
-      const back = far + (Math.floor(place / 2) - Math.floor((types.length - 1) / 2) / 2) * 2.3;
+      const side = places.length === 1 ? 0 : (place % across) * 2 - across + 1;
+      const start = launchFromBehind(random, speed, heading - side * (heap ? 0.01 : 0.06) + (random() - 0.5) * 0.2);
+      const back = far + (Math.floor(place / across) - Math.floor((types.length - 1) / across) / 2) * 2.3;
       return { shape: shapeOf(type), start: { ...start, position: [side * 1.15 - Math.sin(heading) * back, start.position[1], Math.cos(heading) * back] } };
     });
     const bodies = throwAll(players, walls);

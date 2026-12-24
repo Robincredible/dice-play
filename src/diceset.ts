@@ -13,8 +13,12 @@ export const DICE_TYPES: { type: DieType; name: string; title: string }[] = [
   { type: 'd12', name: 'D12', title: 'D12' },
   { type: 'd20', name: 'D20', title: 'D20' },
 ];
-/** The most dice in one roll. */
+/** The most dice in one roll, unless somebody switched that limit off. */
 export const MOST_DICE = 6;
+/** And without that limit. There has to be some end: every die makes the page work harder, and on a phone the numbers get too small to read. */
+export const MOST_EVER = 100;
+/** From more dice than this, they aren't listed one by one any more where that would take too much room. */
+export const MOST_LISTED = 12;
 /** The biggest bonus, and (below zero) the biggest penalty. */
 export const MOST_BONUS = 20;
 
@@ -77,6 +81,7 @@ export function score(rolled: Rolled[], { bonus, edge }: Extras): Result {
 export function resultText({ name, total, bonus, natural, dice }: Result, edge: Edge): string {
   const out = dice.some((d) => d.out);
   const first = (name ? `${name}: ` : '') + (natural ? `Natural ${dice.find((d) => !d.out)!.number}${bonus ? `, ${total} in total` : ''}` : `${out ? `With ${edge} you` : 'You'} rolled ${total}`);
+  if (dice.length > MOST_LISTED) return `${first} with ${setText(dice.map((d) => d.type))}${bonus ? ` ${signed(bonus)}` : ''}.`;
   const parts = dice.map((d) => `${DICE_TYPES.find((x) => x.type === d.type)!.name} ${sideText(d.type, d.number)}${d.out ? " doesn't count" : ''}`);
   if (bonus) parts.push(`bonus ${signed(bonus)}`);
   return parts.length > 1 ? `${first}. ${parts.join(', ')}.` : `${first}.`;
@@ -85,11 +90,11 @@ export function resultText({ name, total, bonus, natural, dice }: Result, edge: 
 /** The moment a die of a finished roll gets: 'crit' for a D20 on 20, 'fumble' for one on 1, and none for the rest. One that doesn't count (`out`) never gets one, and what else was rolled makes no difference. */
 export const momentOf = (d: Result['dice'][number]): 'crit' | 'fumble' | null => (d.out || d.type !== 'd20' ? null : d.number === 20 ? 'crit' : d.number === 1 ? 'fumble' : null);
 
-/** Whether these dice can be rolled with advantage or disadvantage: there is exactly one D20, and room for a second one. */
-export const canHaveAdvantage = (set: DieType[]) => set.filter((t) => t === 'd20').length === 1 && set.length < MOST_DICE;
+/** Whether these dice can be rolled with advantage or disadvantage: there is exactly one D20, and room for a second one when there can be `most` dice. */
+export const canHaveAdvantage = (set: DieType[], most = MOST_DICE) => set.filter((t) => t === 'd20').length === 1 && set.length < most;
 
 /** The dice that are really thrown: with advantage or disadvantage a second D20 joins the first. */
-export const thrownSet = (set: DieType[], edge: Edge): DieType[] => (edge && canHaveAdvantage(set) ? [...set, 'd20'] : set);
+export const thrownSet = (set: DieType[], edge: Edge, most = MOST_DICE): DieType[] => (edge && canHaveAdvantage(set, most) ? [...set, 'd20'] : set);
 
 /** Reads a saved choice of advantage or disadvantage. ("on" is advantage, from when there was no disadvantage yet.) */
 export const readEdge = (saved: string | null): Edge => (saved === 'on' || saved === 'advantage' ? 'advantage' : saved === 'disadvantage' ? saved : null);
@@ -114,9 +119,9 @@ export function setText(set: DieType[]): string {
 /** A whole choice in words: "D20 + 2D6 + 5 with advantage". */
 export const rollText = ({ dice, bonus, edge }: Choice) => `${setText(dice)}${bonus ? ` ${bonus > 0 ? '+' : '\u2212'} ${Math.abs(bonus)}` : ''}${edge ? ` with ${edge}` : ''}`;
 
-/** Reads a saved choice ("d20,d6,d6"); a single D20 when there is none or it makes no sense. */
-export function readSet(saved: string | null): DieType[] {
-  const set = (saved || '').split(',').filter((t): t is DieType => DICE_TYPES.some((d) => d.type === t)).slice(0, MOST_DICE);
+/** Reads a saved choice ("d20,d6,d6") of `most` dice at the most; a single D20 when there is none or it makes no sense. */
+export function readSet(saved: string | null, most = MOST_DICE): DieType[] {
+  const set = (saved || '').split(',').filter((t): t is DieType => DICE_TYPES.some((d) => d.type === t)).slice(0, most);
   return set.length ? set : ['d20'];
 }
 
@@ -164,10 +169,10 @@ export function readSaved(saved: string | null): SavedRoll[] {
   return (list as (Partial<SavedRoll> & { advantage?: unknown } | null)[]).flatMap((r): SavedRoll[] => {
     const name = typeof r?.name === 'string' ? cleanName(r.name) : '';
     const dice = r?.dice;
-    if (!name || !Array.isArray(dice) || !dice.length || dice.length > MOST_DICE || !dice.every((t) => DICE_TYPES.some((d) => d.type === t))) return [];
+    if (!name || !Array.isArray(dice) || !dice.length || dice.length > MOST_EVER || !dice.every((t) => DICE_TYPES.some((d) => d.type === t))) return [];
     // (The first saved rolls had `advantage: true` or false, from when there was no disadvantage yet.)
     const edge = readEdge(r!.advantage === true ? 'advantage' : String(r!.edge));
-    return [{ name, dice, bonus: readBonus(String(r!.bonus)), edge: canHaveAdvantage(dice) ? edge : null }];
+    return [{ name, dice, bonus: readBonus(String(r!.bonus)), edge: canHaveAdvantage(dice, MOST_EVER) ? edge : null }];
   }).slice(0, MOST_SAVED);
 }
 
@@ -176,6 +181,12 @@ export function withSaved(rolls: SavedRoll[], roll: SavedRoll): SavedRoll[] {
   if (rolls.some((r) => r.name === roll.name)) return rolls.map((r) => (r.name === roll.name ? roll : r));
   return rolls.length < MOST_SAVED ? [...rolls, roll] : rolls;
 }
+
+/** The dice that are left when the limit comes back: the first ones, with room for the second D20 if there is one now. */
+export const backToLimit = (set: DieType[], edge: Edge): DieType[] => {
+  const few = set.slice(0, MOST_DICE - 1);
+  return edge && canHaveAdvantage(few) ? few : set.slice(0, MOST_DICE);
+};
 
 /** The looks for other dice (`next`): each one takes that of a die of its kind among the ones before, the second D6 that of the second D6. A kind that wasn't there gets the usual look. */
 export function moveLooks(before: DieType[], looks: string[], next: DieType[], usual: string): string[] {

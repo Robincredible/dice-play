@@ -4,7 +4,7 @@
 
 A web page with 3D dice to roll, grab and throw. There is no server and no framework: it is plain TypeScript, compiled to a handful of files that any website host can serve.
 
-- **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once.
+- **All seven dice of a tabletop set:** D4, D6, D8, D10, D% (tens), D12 and D20, up to six at once, or up to a hundred with the limit off.
 - **22 looks**, from Confetti to Stardust, drawn by the graphics chip. Every die can have its own.
 - **Eight sceneries** behind the dice: firelight on a dark table, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
@@ -23,6 +23,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Push other dice aside | Throw a die at them. The ones that lie still keep their number |
 | Drop one die | Drag it, hold still, and let go |
 | Choose other dice | On the card that shows the result ("Choose dice" or Shift + D opens it before the first roll), press a die to add one, and the minus over it to take one away |
+| Roll more than six dice | Choose six, and press "No dice limit" over the dice (on a computer it's always there). Then hold a die to keep adding it, up to a hundred. Many dice can make your device slow and hot, or crash the page. Press it again to go back to the first six |
 | Choose another look | Press it on the card. On a phone, press "Looks" first: the looks then stand in the place of the other choices, and another press brings those back |
 | Give one die its own look | With two or more dice, press its little picture beside "All" on the card, then a look. "All" gives every die the same look again |
 | Add a bonus, or take a penalty | Use the minus and plus beside "Bonus" on the card, and hold them to go faster |
@@ -63,7 +64,7 @@ A roll goes through the files in this order:
 2. `src/table.ts` is the middle of it all. It asks for a roll of the chosen dice, plays it back, shows the result card, and handles grabbing.
 3. `src/physics.ts` works out the whole roll before anything is drawn: where each die is at every moment, when it hits the table or another die, and which number ends on top. When you throw a die at others, the roll is worked out again from that moment on. A slow device therefore skips pictures but never changes a result.
    With gravity switched on, nobody knows up front how the phone will be tilted, so then `src/tumble.ts` takes the same steps while you watch, a few for each picture. Nothing but gravity, the table and the other dice moves them. It's fair because dice that were held up close first fall down turning at random, before any tilt can work on them.
-4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
+4. `src/draw.ts` draws the dice at one moment, with WebGL. The looks are in its `DESIGNS` list. Each die's shadow has the outline of the die as the light sees it. While dice move it draws quickly; the last picture, when they lie still, takes a moment longer and is as sharp as the screen can show. A device that can't keep up gets lighter graphics for moving dice (`src/smooth.ts`): the page times its own pictures during a roll, and when too many come late, the next roll with that many dice is drawn with fewer details. A heap of dice is drawn smaller, so it's about as much work for the graphics chip as ten. The last picture stays as sharp as ever (`src/pixels.ts` decides how many pixels each picture gets), and after a week the finest graphics get another try. If the device takes the graphics chip away from the page (phones can do that in the background), the dice are drawn again as soon as it's back.
 5. `src/sound.ts` plays a knock for every hit, and `src/knock.ts` works out what it sounds like: a soft pat through a thick, wet cloth, or wood, stone, soil or grass to fit the scenery. Where a scenery has water (`src/spots.ts` knows where), a hit sounds wet, and a die that goes through a fire makes the flames whoosh and crackle (`src/flare.ts`). Two dice that hit each other make a short, dry click, softer or more muffled on some grounds. A D20 that came up 20 or 1 has its own sound, from `src/moment.ts`. There are no sound files. The recipes were tuned by measuring recordings of real dice. `src/sound.ts` also wakes the sound up when you come back from another tab or app, because Safari doesn't always do that by itself.
 
 | File | What it's for |
@@ -75,6 +76,7 @@ A roll goes through the files in this order:
 | `src/panels.ts` | Lets the Escape key close the list that was opened last |
 | `src/help.ts` | The button with the question mark: how to play, and the switch for the sound |
 | `src/hide.ts` | The button that hides all controls and brings them back |
+| `src/limit.ts` | The limit on the number of dice, and bringing it back when many dice were too much for the page |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
 | `src/scenery.ts` | The choice of background, with the matching sound of the dice and colour of an iPhone's status bar |

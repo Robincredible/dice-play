@@ -1,7 +1,7 @@
 // The recent rolls: a button in the corner with a list of what came up lately, the newest first. On a
 // wide page the list is open from the start; on a small one it would cover the dice, so it opens on a press.
 // The list is kept in this browser only. (What a saved roll looks like is in diceset.ts.)
-import { DICE_TYPES, readPast, sideText, signed, withRoll, type Result } from './diceset.js';
+import { DICE_TYPES, MOST_LISTED, readPast, setText, sideText, signed, withRoll, type Result } from './diceset.js';
 import { escapeCloses } from './panels.js';
 
 /** Where they are kept in this browser. */
@@ -51,7 +51,7 @@ export function makeHistory(corner: HTMLElement, moved: () => void): History {
     const rolls = past();
     list.innerHTML = rolls.map((r) => {
       const mark = r.natural ? (r.dice.find((d) => !d.out)!.number === 20 ? 'crit' : 'fumble') : '';
-      return `<li class="${mark}"><b>${r.total}</b><div>${r.name ? '<strong></strong>' : ''}${eachDie(r)}</div></li>`;
+      return `<li class="${mark}"><b>${r.total}</b><div>${r.name ? '<strong></strong>' : ''}${r.dice.length > MOST_LISTED ? `<span>${setText(r.dice.map((d) => d.type))}${r.bonus ? ` ${signed(r.bonus)}` : ''}</span>` : eachDie(r)}</div></li>`;
     }).join('');
     const names = rolls.flatMap((r) => r.name || []);
     list.querySelectorAll('strong').forEach((x, i) => { x.textContent = names[i]!; });

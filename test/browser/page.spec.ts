@@ -47,6 +47,35 @@ async function open(page: Page, rolled = false) {
   return problems;
 }
 
+test('switch the limit off, roll more dice, and switch it on again', async ({ page }) => {
+  const problems = await open(page, true);
+  const [limit, warning] = [page.getByRole('button', { name: 'No dice limit' }), page.locator('#dice-warning')];
+  const add = page.getByRole('button', { name: 'Add a D6' });
+  // (With disadvantage: D20 + D6 and the second D20.)
+  for (let i = 0; i < 3; i++) await add.click();
+  await expect(warning).toBeVisible();
+  await expect(limit).toHaveAttribute('aria-pressed', 'false');
+  await limit.click();
+  await add.click({ delay: 1500 }); // (hold it: it goes on until it is let go)
+  const [, many] = /(\d+)D6/.exec((await page.locator('[data-roll]').textContent())!)!;
+  expect(Number(many)).toBeGreaterThan(8);
+  await page.locator('[data-roll]').click();
+  await expect(page.locator('.dice-said')).toHaveCount(0);
+  await result(page);
+  await expect(page.locator('.dice-each')).toHaveText(`${Number(many) + 2} dice, bonus +1`);
+  await expect(page.locator('.dice-grip')).toHaveCount(Number(many) + 2);
+  await limit.click();
+  await expect(page.locator('[data-roll]')).toHaveAccessibleName('Roll D20 + 4D6 + 1 with disadvantage');
+  expect(problems).toEqual([]);
+});
+
+test('when the page stopped with many dice, it opens with the limit again', async ({ page }) => {
+  await page.addInitScript(() => { for (const [key, value] of [['dice', Array(50).fill('d6').join()], ['no-limit', 'yes'], ['many-busy', 'yes']]) localStorage.setItem(`polydice-goblin.${key}`, value!); });
+  await open(page);
+  await expect(page.locator('.dice-hint')).toContainText('the limit is back');
+  await expect(page.locator('.dice-grip')).toHaveCount(6);
+});
+
 // (A few tests and not one long one, because each has its own time limit, and GitHub's computers are slow.)
 
 test('roll the dice, and choose others on the card', async ({ page }) => {
@@ -80,7 +109,7 @@ test('roll the dice, and choose others on the card', async ({ page }) => {
     for (let i = 0; i < 4; i++) await add.click();
     await expect(page.locator('.dice-why')).toHaveText('');
     await add.click({ force: true }); // (it looks switched off, and says why nothing happens)
-    await expect(page.locator('.dice-why')).toHaveText('6 dice is the most');
+    await expect(page.locator('.dice-why')).toHaveText('6 dice is the most. Press \u201cNo dice limit\u201d for more');
     for (let i = 5; i > 1; i--) await page.getByRole('button', { name: `One D6 less, now ${i}` }).click();
     await expect(page.locator('[data-roll]')).toHaveAccessibleName('Roll D20 + D6 + 1');
   });
