@@ -129,7 +129,7 @@ export function makeTable(el: HTMLElement): Table {
   const myLooks = () => readLooks(localStorage.getItem(LOOKS_KEY), myThrow(), DESIGNS.map((d) => d.id), myDesign().id);
   const sound = makeDiceSound();
   const shake = makeShake((hard) => { if (!tilt.on() || !shakeUp(hard)) roll(); }, () => (live ? SHAKE_ON : REST));
-  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); }, loosen, (carry) => { if (carry.fast) loosen(); live?.tumble.swing(carry); });
+  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); }, loosen, (jolt) => { if (jolt.fast) loosen(); live?.tumble.jolt(jolt); });
   // The upper left corner: the recent rolls and the saved ones.
   const corner = document.createElement('div');
   corner.className = 'dice-corner';
@@ -842,7 +842,6 @@ export function makeTable(el: HTMLElement): Table {
    * still again that counts as a new roll.
    */
   function loosen(flick?: { x: number; z: number }) {
-    if (live && flick && !hand) live.tumble.flick(flick);
     const t = thrown;
     const now = performance.now();
     if (!t?.dice.length || !ready || hand || live || (busy && t.landed)) return; // (busy but landed: a roll is about to start)
@@ -872,13 +871,11 @@ export function makeTable(el: HTMLElement): Table {
     animate();
   }
 
-  /** The phone was shaken with gravity on: throws the dice that are there up from the table, the way the phone is moved, instead of new ones from outside. Says whether there were any to throw. */
+  /** The phone was shaken with gravity on: throws the dice that are there up from the table, on top of how the movement already pushes them, instead of new ones from outside. Says whether there were any to throw. */
   function shakeUp(hard: number): boolean {
     loosen();
     if (!live || hand) return Boolean(live);
-    const { x, z } = tilt.moving();
-    const k = 1 / Math.max(20, Math.hypot(x, z));
-    live.tumble.shake({ x: x * k, z: z * k }, hard);
+    live.tumble.shake(hard);
     return true;
   }
 
