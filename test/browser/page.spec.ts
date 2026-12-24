@@ -179,6 +179,33 @@ test('change the look of the dice, the shape of the page and the scenery', async
   expect(problems).toEqual([]);
 });
 
+test('on a phone every button is big enough for a thumb, and Roll stays away from the looks', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only a phone has these sizes');
+  const problems = await open(page, true);
+  /** Looks 17 pixels over, under and beside the middle of each button that shows, and gives the ones where a tap there would hit something else. */
+  const missed = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#table button')].filter((b) => b.checkVisibility({ visibilityProperty: true })).filter((b) => {
+    const { left, top, width, height } = b.getBoundingClientRect();
+    return [[0, -17], [0, 17], [-17, 0], [17, 0]].some(([x, y]) => !b.contains(document.elementFromPoint(left + width / 2 + x!, top + height / 2 + y!)));
+  }).map((b) => b.getAttribute('aria-label') || b.textContent));
+  const [go, looks] = [page.locator('[data-roll]'), page.getByRole('button', { name: 'Looks', exact: true })];
+  await page.waitForTimeout(500); // (the card slides in)
+  expect(await missed()).toEqual([]);
+  const before = [await go.boundingBox(), await looks.boundingBox()];
+  await looks.tap();
+  expect(await missed()).toEqual([]);
+  expect([await go.boundingBox(), await looks.boundingBox()]).toEqual(before);
+  // (A thumb that lands a bit beside a little die still picks it, and doesn't roll.)
+  const die = page.getByRole('button', { name: /^Die 2, D6/ });
+  const { x, y, width, height } = (await die.boundingBox())!;
+  for (const edge of [y - 1, y + height + 1]) {
+    await page.getByRole('button', { name: 'All', exact: true }).tap();
+    await page.touchscreen.tap(x + width / 2, edge);
+    await expect(die).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(page.locator('.dice-said')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('save a roll, use the lists, and roll with the keys', async ({ page, isMobile }) => {
   const problems = await open(page, true);
 

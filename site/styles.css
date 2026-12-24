@@ -16,7 +16,8 @@
 html, body { height: 100%; margin: 0; overflow: hidden; background: #120b1a; color: #fff; }
 /* (No text gets selected while a die is dragged.) */
 body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-button { font: inherit; color: inherit; }
+/* (Without manipulation a phone waits after each tap whether a second one comes to zoom in.) */
+button { font: inherit; color: inherit; touch-action: manipulation; }
 /* Big, visible focus rings so a keyboard or controller user can see where they are. */
 :focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 8px; }
 noscript { position: fixed; inset: 0; display: grid; place-items: center; }
@@ -267,14 +268,13 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 @media (max-height: 620px) and (orientation: landscape) {
   .dice-which { margin-top: 0; }
   .dice-cards { align-items: flex-end; padding-bottom: calc(10px + var(--safe-bottom)); }
-  .dice-pick { grid-template-columns: repeat(11, 28px); margin-top: 0; }
-  .dice-pick button { width: 28px; height: 34px; }
-  .dice-pick img { width: 26px; height: 26px; }
+  .dice-pick { margin-top: 0; }
   .dice-pick span { padding-top: 0; }
 }
 /* On a phone, upright or on its side, the looks are hidden until the button with the arrow is pressed: the dice get that room. */
 @media (max-width: 640px), (max-height: 620px) and (orientation: landscape) {
   /* (Everything is made for a thumb here. On a wide phone the bonus and all switches just fit on one row.) */
+  .dice-cards { padding-inline: 8px; }
   .dice-card { padding: 8px 11px; }
   .dice-set button[data-add] { width: 44px; }
   /* (The card stands on the bottom here, so the dice stay in their place when the first minus comes.) */
@@ -287,7 +287,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .dice-extra button { height: 36px; }
   .dice-extra > div { border-radius: 18px; }
   .dice-extra > div button { width: 38px; }
-  .dice-choose .dice-extra .dice-switch { width: auto; padding: 0 9px; border-radius: 18px; }
+  .dice-choose .dice-extra .dice-switch { width: auto; min-width: 42px; padding: 0 9px; border-radius: 18px; }
   .dice-edge span { display: none; } /* ("Adv" and "Dis" fit beside the bonus, so the card doesn't get higher) */
   .dice-do { display: flex; gap: 8px; max-width: 330px; margin: 8px auto 4px; }
   .dice-choose .dice-go { flex: 1; min-height: 46px; margin: 0; padding: 4px 10px; border-radius: 10px; font-size: 16px; line-height: 1.15; white-space: normal; text-wrap: balance; }
@@ -295,8 +295,30 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .dice-more svg { width: 12px; height: 12px; transition: transform .2s; }
   .looks-open .dice-more svg { transform: rotate(180deg); }
   /* (The looks stand in the place of the rest, so the dice they are for stay big.) */
+  /* (Roll stays at the bottom, under the looks: it doesn't move when they open, and isn't beside the little dice, where a thumb that wants one of those would hit it.) */
+  .looks-open { display: flex; flex-direction: column; }
+  .looks-open .dice-do { order: 1; width: 100%; }
+  .dice-which { max-width: 330px; max-height: 92px; padding: 2px 0; }
+  .dice-choose .dice-which button { height: 40px; min-width: 40px; border-radius: 20px; }
+  .dice-which img { width: 34px; height: 34px; }
+  .dice-pick { grid-template-columns: repeat(8, minmax(0, 44px)); }
+  .dice-pick button { width: auto; height: 44px; }
+  .dice-pick img { width: 34px; height: 34px; }
+  /* Small buttons can also be hit a bit beside them, as far as nothing else is there. */
+  .dice-less, .dice-extra button, .dice-which button, .dice-corner > div > button, .scenery-open { position: relative; }
+  .dice-less::after, .dice-extra button::after, .dice-which button::after, .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after { content: ""; position: absolute; }
+  .dice-less::after { inset: -8px -2px -2px; }
+  .dice-extra button::after { inset: -3px 0; }
+  .dice-which button::after { inset: -2px; }
+  .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after { inset: -7px -3px; }
+  .dice-past > div button, .dice-saved form button, .dice-saved .dice-saved-undo { min-width: 44px; min-height: 44px; }
+  .dice-saved [data-go] { min-height: 44px; }
+  .dice-saved [data-gone] { width: 44px; }
   .dice-choose:not(.looks-open) .dice-looks, .looks-open .dice-limit, .looks-open .dice-set, .looks-open .dice-extra { display: none; }
 }
+/* An upright phone has the height for bigger ones, and one on its side the width. */
+@media (max-width: 640px) and (orientation: portrait) { .dice-choose .dice-less { height: 32px; } .dice-extra button { height: 40px; } .dice-extra > div, .dice-choose .dice-extra .dice-switch { border-radius: 20px; } }
+@media (max-height: 620px) and (orientation: landscape) { .dice-pick { grid-template-columns: repeat(11, min(36px, 4.8vw)); } .dice-pick button { height: 40px; } .dice-pick img { width: min(32px, 4.4vw); height: min(32px, 4.4vw); } }
 /* (On the narrowest phones the five buttons along the top only fit with the shorter names.) */
 @media (max-width: 410px) { .dice-extra > div button { width: 36px; } .dice-choose .dice-extra .dice-switch { padding: 0 8px; } }
 @media (max-width: 350px) { .dice-set button[data-add], .dice-choose .dice-less { width: 36px; } }
