@@ -39,6 +39,14 @@ const SWING = 90;
 const ZOOM = 750;
 const BACK = 400; // going back to the table is quicker: a thrown die may hit them there
 const CLOSE = 0.74;
+/** How long it takes to go over to the wide lens for dice on the glass (milliseconds; the blur in styles.css takes as long). */
+const WIDENS = 900;
+/** How near the glass a die that jumps up has to come for the blur (0 to 1), and how softly it starts to grow (1 would be with a jerk). */
+const REACHED = 0.25;
+const SOFT = 1.5;
+/** What to do with Overhead, for so long after it's switched on (milliseconds). */
+const OVERHEAD = 'Hold your phone above your face and look up';
+const TIP = 6000;
 /** After a press on Roll the dice don't follow the phone for so long (milliseconds): they are still flying in, or the phone was shaken to roll. */
 const FLYING = 1200;
 /** Somebody who goes on shaking with gravity on throws the dice up again after so long (milliseconds). */
@@ -132,14 +140,14 @@ export function makeTable(el: HTMLElement): Table {
   const sound = makeDiceSound();
   const shake = makeShake((hard) => { if (!tilt.on()) roll(); else if (!justCame() && !shakeUp(hard)) roll(); }, () => (live ? SHAKE_ON : REST));
   /** One of the two switches that let dice follow the phone. */
-  const makeMover = (kind: 'gravity' | 'realistic') => {
-    const mover: Tilt = makeTilt(kind, () => { if (mover.tipped()) loosen(); }, loosen, (jolt) => { if (jolt.fast) loosen(); live?.tumble.jolt(jolt); });
+  const makeMover = (kind: 'gravity' | 'overhead') => {
+    const mover: Tilt = makeTilt(kind, () => { if (mover.tipped()) loosen(); }, loosen, (jolt) => { if (jolt.fast || (kind === 'overhead' && jolt.bounces)) loosen(); live?.tumble.jolt(jolt); });
     return mover;
   };
   const gravity = makeMover('gravity');
-  const realistic = makeMover('realistic');
+  const overhead = makeMover('overhead');
   /** The one that's on. (Only one can be; with none it's gravity.) */
-  const mover = () => (realistic.on() ? realistic : gravity);
+  const mover = () => (overhead.on() ? overhead : gravity);
   const tilt = { possible: gravity.possible, on: () => mover().on(), lean: () => mover().lean(), over: () => mover().over(), settle: () => mover().settle() };
   // The upper left corner: the recent rolls and the saved ones.
   const corner = document.createElement('div');
@@ -181,6 +189,8 @@ export function makeTable(el: HTMLElement): Table {
   let landedAt = -TOO_SOON; // when the last roll was finished
   let picked = -1; // which of the chosen dice the next look is for (-1: all of them)
   let frame = 0;
+  let reached = false; // whether a die that jumped up is near the glass
+  const lens = { is: 0, last: 0 }; // how far it is on its way to the wide lens (0 to 1), and since when
   /** Says something on the card for a while (set by the card that is there). */
   let warn: (text: string, time: number) => void = () => {};
   let ground: SceneryId = 'default';
@@ -205,7 +215,7 @@ export function makeTable(el: HTMLElement): Table {
     later = setTimeout(() => {
       if (busy || !ready) return; // (throwDice does what is left)
       const looks = myLooks();
-      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare(realistic.on() ? 'glass' : undefined)) getReady();
+      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare(overhead.on() ? 'glass' : undefined)) getReady();
     }, 60);
   }
 
@@ -396,12 +406,28 @@ export function makeTable(el: HTMLElement): Table {
     return { type: h.type, position: p, rotation: h.rotation, design: h.design, spot: MIDDLE, won: 0, light: 0, solid: 1, close: 0 };
   }
 
+  /** Goes over to the wide lens for dice on the glass, or back, as slowly as the scenery gets blurred. True while it's on its way. */
+  function widen(to: boolean, now: number): boolean {
+    const goal = to && !lessMotion() ? 1 : 0;
+    const step = Math.min(50, now - lens.last) / WIDENS; // (after a pause the last picture is old)
+    lens.last = now;
+    lens.is = goal > lens.is ? Math.min(goal, lens.is + step) : Math.max(goal, lens.is - step);
+    ready?.widen(lens.is ** 2 * (3 - 2 * lens.is));
+    return lens.is !== goal;
+  }
+
   /** Draws all dice as they are at this moment; true while something still moves. */
   function drawNow(): boolean {
     const now = performance.now();
     if (live) follow(live, now);
     let moving = Boolean(live);
-    document.body.classList.toggle('on-glass', moving && tilt.over()); // (styles.css shows then that the dice lie on the glass)
+    const lying = moving && tilt.over();
+    const highest = live ? Math.max(0, ...[...live.dice.values()].map((die) => die.near())) : 0;
+    reached = highest > (reached ? REACHED / 2 : REACHED);
+    // (styles.css shows with these that dice are on the glass: they lie there, or only touch it for a moment, and then it has to be quicker.)
+    document.body.classList.toggle('on-glass', lying || reached);
+    if (lying || reached) document.body.classList.toggle('jumps', !lying);
+    if (widen(lying, now)) moving = true;
     const shots: DieShot[] = [];
     const t = thrown;
     if (t) {
@@ -420,7 +446,8 @@ export function makeTable(el: HTMLElement): Table {
         if (ago < 0 && !ready?.inView(position, spot)) continue; // (still behind the viewer)
         // One that doesn't count goes dark and pale while it comes close.
         const gone = d.out ? m : 0;
-        shots.push({ type: d.type, position, rotation, design: d.design, spot, won: d.roll.number, light: Math.max(light, live ? m : 0) * (1 - gone), solid: 1 - 0.65 * gone, close: m });
+        const near = (live?.dice.get(d)?.near() ?? 0) ** SOFT;
+        shots.push({ type: d.type, position: near && ready ? ready.lift(position, near) : position, rotation, design: d.design, spot, won: d.roll.number, near: lessMotion() ? 0 : near, light: Math.max(light, live ? m : 0) * (1 - gone), solid: 1 - 0.65 * gone, close: m });
       }
     }
     if (hand && ready) { shots.push(carry(hand, now)); singe(hand, hand.position, now); moving = true; }
@@ -443,6 +470,23 @@ export function makeTable(el: HTMLElement): Table {
   }
 
   // ---- The hint
+
+  /** Says above the dice what to do with Overhead (`on`), until the phone is held that way or it was there long enough. Else takes it away. */
+  function tip(on: boolean) {
+    el.querySelector('.dice-tip')?.remove();
+    if (!on) return;
+    const p = document.createElement('p');
+    p.className = 'dice-tip';
+    p.setAttribute('role', 'status');
+    el.append(p);
+    p.textContent = OVERHEAD; // (only now, or a screen reader wouldn't hear it change)
+    const start = performance.now();
+    const check = setInterval(() => {
+      if (p.isConnected && !tilt.over() && performance.now() - start < TIP) return;
+      clearInterval(check);
+      p.remove();
+    }, 200);
+  }
 
   /** Shows under the dice that lie ready what to do with them, and a button to choose others first. The first line is a real button too, so it can also be tapped itself, and reached with the Tab key or a screen reader. */
   function showHint() {
@@ -564,7 +608,7 @@ export function makeTable(el: HTMLElement): Table {
         <div class="dice-edge" role="group" aria-label="Two D20s, one counts">${(['Advantage', 'Disadvantage'] as const).map((x) => `<button type="button" class="dice-switch" data-edge="${x.toLowerCase()}" aria-label="${x}">${x.slice(0, 3)}<span>${x.slice(3)}</span></button>`).join('')}</div>
         ${shake.possible || tilt.possible ? '<div class="dice-move">' : ''}
         ${shake.possible ? '<button type="button" class="dice-switch" data-shake title="Shake your device to roll">Shake</button>' : ''}
-        ${tilt.possible ? '<button type="button" class="dice-switch" data-gravity title="Tilt your device to move the dice">Gravity</button><button type="button" class="dice-switch" data-realistic title="Like Gravity, but the dice also fall onto the glass when you hold your device over your face">Realistic</button>' : ''}
+        ${tilt.possible ? '<button type="button" class="dice-switch" data-gravity title="Tilt your device to move the dice">Gravity</button><button type="button" class="dice-switch" data-overhead title="Like Gravity, but the dice also fall onto the glass when you hold your device over your face, or jump up to it when you bounce them">Overhead</button>' : ''}
         ${shake.possible || tilt.possible ? '</div>' : ''}
       </div>
       <div class="dice-do"><button type="button" class="dice-go" data-roll></button><button type="button" class="dice-switch dice-more" data-looks aria-expanded="false" aria-controls="dice-looks">Looks${ARROW}</button></div>
@@ -678,7 +722,7 @@ export function makeTable(el: HTMLElement): Table {
         b.title = !canHaveAdvantage(set, limit.most()) ? NO_EDGE : `Rolls two D20s, and the ${b.dataset.edge === 'advantage' ? 'higher' : 'lower'} one counts`;
       }
       box.querySelector('[data-shake]')?.setAttribute('aria-pressed', String(shake.on()));
-      for (const [name, mover] of [['gravity', gravity], ['realistic', realistic]] as const) {
+      for (const [name, mover] of [['gravity', gravity], ['overhead', overhead]] as const) {
         const b = box.querySelector(`[data-${name}]`);
         b?.setAttribute('aria-pressed', String(mover.on()));
         b?.classList.toggle('waits', mover.on() && justCame());
@@ -731,13 +775,13 @@ export function makeTable(el: HTMLElement): Table {
       if ('roll' in button.dataset) { roll(); return; }
       explain(button.getAttribute('aria-disabled') !== 'true' ? '' : edge ? NO_EDGE : `${limit.most()} dice is the most${myEdge() ? `, with the second D20 of ${myEdge()}` : ''}${limit.on() ? '. Press \u201cNo dice limit\u201d for more' : ''}`);
       const [set, looks] = [myDice(), myLooks()];
-      const sensor = 'shake' in button.dataset ? shake : 'gravity' in button.dataset ? gravity : 'realistic' in button.dataset ? realistic : null;
+      const sensor = 'shake' in button.dataset ? shake : 'gravity' in button.dataset ? gravity : 'overhead' in button.dataset ? overhead : null;
       if (sensor) {
-        const [label, want] = [sensor === shake ? 'Shake' : sensor === gravity ? 'Gravity' : 'Realistic', !sensor.on()];
-        if (want && sensor !== shake) void (sensor === gravity ? realistic : gravity).turn(false); // (only one of these two can be on)
+        const [label, want] = [sensor === shake ? 'Shake' : sensor === gravity ? 'Gravity' : 'Overhead', !sensor.on()];
+        if (want && sensor !== shake) void (sensor === gravity ? overhead : gravity).turn(false); // (only one of these two can be on)
         if (want) void sound.unlock(); // (tilting is no tap, so the sound has to be allowed now)
         // (Asked right in this tap, as an iPhone wants it. The answer may take a while.)
-        void sensor.turn(want).then((on) => { show(); if (want && !on) explain(`${label} needs the motion sensor, and the browser didn\u2019t allow it. Close this page completely, open it again, and allow it when it asks.`, EXPLAIN_LONG); if (want && on && sensor !== shake) loosen(null, true); }); // (the dice drop right away, to show that it's on)
+        void sensor.turn(want).then((on) => { show(); if (want && !on) explain(`${label} needs the motion sensor, and the browser didn\u2019t allow it. Close this page completely, open it again, and allow it when it asks.`, EXPLAIN_LONG); if (want && on && sensor !== shake) loosen(null, true); tip(want && on && sensor === overhead); }); // (the dice drop right away, to show that it's on)
       } else if ('looks' in button.dataset) {
         button.setAttribute('aria-expanded', String(box.classList.toggle('looks-open')));
       } else if ('limit' in button.dataset) {
@@ -869,7 +913,7 @@ export function makeTable(el: HTMLElement): Table {
     const m = closeness(t, now);
     if (m && m < 0.5) return; // (they are only just coming up, or still going down)
     const down = tilt.over(); // (the screen faces down)
-    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0, fair: t.rolled, ...(m ? floating(d, m, down) : {}) })), ready.walls(), tilt.lean(), Math.random, realistic.on() ? ready.glass() : null, down);
+    const tumble = makeTumble(t.dice.map((d, i) => ({ type: d.type, motion: d.roll.motion(ages[i]! + d.roll.seconds), rests: ages[i]! >= 0, fair: t.rolled, ...(m ? floating(d, m, down) : {}) })), ready.walls(), tilt.lean(), Math.random, overhead.on() ? ready.glass() : null, down);
     if (flick) tumble.flick(flick);
     if (tumble.still()) return; // (all of them lie at that edge already)
     busy = true;
@@ -932,7 +976,11 @@ export function makeTable(el: HTMLElement): Table {
     const hits = l.tumble.go((now - l.last) / 1000, tilt.lean(), tilt.over());
     l.last = now;
     l.still = l.tumble.still() ? l.still || now : 0;
-    if (hits.length) sound.play(hits.sort((a, b) => b.force - a.force).slice(0, MOST_DICE), 0, 1 / Math.sqrt(l.dice.size), tilt.over() ? 'glass' : undefined);
+    // (Dice that jump up hit the glass too, while others hit the table.)
+    for (const glass of [true, false]) {
+      const heard = hits.filter((h) => (tilt.over() || Boolean(h.glass)) === glass);
+      if (heard.length) sound.play(heard.sort((a, b) => b.force - a.force).slice(0, MOST_DICE), 0, 1 / Math.sqrt(l.dice.size), glass ? 'glass' : undefined);
+    }
     for (const [d, die] of l.dice) {
       const rested = d.roll.seconds < Infinity;
       if (die.rests() === rested) continue;

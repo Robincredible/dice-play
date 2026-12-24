@@ -400,6 +400,37 @@ test('turning the phone back lets dice fall from the glass onto the table again'
   assert.ok(table.still() && Math.abs(table.dice[0]!.motion().position[1] - shapeOf('d8').rest) < 0.01);
 });
 
+test('with a glass, bouncing the phone like a racket brings dice up to it again and again, and is fair; a gentle bounce stays low', () => {
+  const glass: Glass = { at: [0, 20, 12], turn: [1, 0, 0, 0], walls: PHONE };
+  /** The phone goes up, stops and comes back down once in 1.2 seconds, at most this fast. Gives how high the die got each time, and what came up when it lay still. */
+  const juggle = (type: DieType, fast: number, times: number, random: () => number) => {
+    const table = makeTumble([{ type, motion: { position: [0, shapeOf(type).rest, 0], velocity: [0, 0, 0], spin: [0, 0, 0], rotation: showSide(shapeOf(type), 1, [0, 1, 0], [0, 0, -1]) }, rests: true }], PHONE, { x: 0, z: 0 }, random, glass);
+    const jar = makeJar();
+    const tops = new Array<number>(times).fill(0);
+    let hits = 0;
+    for (let i = 0; i < times * 72; i++) {
+      const t = (i % 72) / 60;
+      const jolt = jar.moved({ x: 0, z: 0, up: t < 0.12 ? fast / 0.12 : t < 0.2 ? -fast * 20 : t < 0.38 ? fast * 3.3 : 0 }, (i * 1000) / 60);
+      if (jolt) table.jolt(jolt);
+      hits += table.go(1 / 60, { x: 0, z: 0 }).filter((h) => h.glass).length;
+      const n = Math.floor(i / 72);
+      tops[n] = Math.max(tops[n]!, table.dice[0]!.near());
+    }
+    for (let i = 0; i < 1200 && !table.still(); i++) table.go(1 / 60, { x: 0, z: 0 });
+    assert.ok(table.still());
+    return { tops, hits, number: table.dice[0]!.number() };
+  };
+  const high = juggle('d20', 1, 6, seeded(3));
+  assert.ok(high.tops.filter((x) => x === 1).length >= 5 && high.hits >= 5, `${high.tops} ${high.hits}`);
+  assert.ok(Math.max(...juggle('d20', 0.4, 4, seeded(3)).tops) < 0.2);
+  const random = seeded(17);
+  for (const [type, many] of ALL.filter(([t]) => t === 'd6' || t === 'd20')) {
+    const counts = new Array<number>(many + 1).fill(0);
+    for (let i = 0; i < many * 40; i++) counts[juggle(type, 0.9, 1, random).number]!++;
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
 test('a shake throws lying dice up, and is fair, also when they only lay there', () => {
   const random = seeded(51);
   for (const [type, many] of ALL) {
