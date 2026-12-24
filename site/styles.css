@@ -47,6 +47,17 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .room:has(picture:not(.gone)) ~ #table .dice-hint { border-radius: 24px; background: rgba(12, 14, 26, .7); }
 @media (prefers-reduced-motion: reduce) { .room picture { transition: none; animation: none; } }
 
+/* With the "Realistic" switch the dice can lie on the glass of the screen. Then the scenery is far behind them: it gets blurred,
+   as a camera sees it when it looks at something close. And two streaks of light lie on the glass itself, over the dice. */
+/* (Both come and go slowly, together. When the phone is turned back halfway, they go back from where they are.) */
+.room { transition: filter .9s ease-in-out, transform .9s ease-in-out; }
+.on-glass .room { filter: blur(calc(5 * var(--px))); transform: scale(1.05); } /* (a bit bigger, or the blur would fade out at the edges) */
+.on-glass .room::after { animation-play-state: paused; } /* (a blur that has to follow the firelight is work for each picture) */
+#table::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .9s ease-in-out;
+  background: linear-gradient(118deg, transparent 12%, rgba(255, 255, 255, .075) 12.4%, rgba(255, 255, 255, .03) 27%, transparent 27.4%, transparent 31%, rgba(255, 255, 255, .05) 31.4%, rgba(255, 255, 255, .025) 36%, transparent 36.4%); }
+.on-glass #table::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .room { transition: filter .9s ease-in-out; } } /* (still a soft fade, but the scenery doesn't grow slowly) */
+
 /* ---- The table (src/table.ts): the dice roll on a see-through canvas over the background. */
 #table { position: fixed; inset: 0; overflow: hidden; }
 /* (The page's name, and the result in a sentence, are there for screen readers only.) */
@@ -139,7 +150,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-choose .dice-switch[aria-pressed="true"] { background: #fff; color: #14101c; }
 /* A result that only just came up can be moved around with the phone: until this bar has run out (as long as SHOWN in table.ts). */
 .dice-choose .dice-switch.waits { position: relative; overflow: hidden; }
-.dice-switch.waits::after { content: ""; position: absolute; inset: auto 0 0; height: calc(3 * var(--px)); background: #e50914; transform-origin: left; animation: runs-out 10s linear forwards; }
+.dice-switch.waits::after { content: ""; position: absolute; inset: auto 0 0; height: calc(3 * var(--px)); background: #e50914; transform-origin: left; animation: runs-out 5s linear forwards; }
 @keyframes runs-out { to { transform: scaleX(0); } }
 .dice-extra .dice-edge button { width: auto; font-size: inherit; line-height: inherit; background: none; }
 /* (Shake, Gravity and Realistic stay side by side, also when they don't fit beside the rest.) */

@@ -59,7 +59,7 @@ const AGAIN = 400;
 /** Dice that followed the phone have to lie still for so long before their numbers count (milliseconds), so somebody can tilt it back and forth without the card coming in between. */
 const CALM = 600;
 /** So long after the result came up (milliseconds) the phone can be moved without the dice following, to read it or show it to somebody. (The bar on the switch in styles.css takes just as long.) */
-const SHOWN = 10000;
+const SHOWN = 5000;
 /** A D6 straight from the front is just a square: it leans back and aside a little, so it stays a die. */
 const LEAN: Quat = unitQuat([0.13, 0.11 * PICTURE_UP[1], 0.11 * PICTURE_UP[2], 1]);
 
@@ -205,7 +205,7 @@ export function makeTable(el: HTMLElement): Table {
     later = setTimeout(() => {
       if (busy || !ready) return; // (throwDice does what is left)
       const looks = myLooks();
-      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare()) getReady();
+      if (myThrow().some((type, i) => ready!.prepare(type, designById(looks[i]))) || sound.prepare(realistic.on() ? 'glass' : undefined)) getReady();
     }, 60);
   }
 
@@ -401,6 +401,7 @@ export function makeTable(el: HTMLElement): Table {
     const now = performance.now();
     if (live) follow(live, now);
     let moving = Boolean(live);
+    document.body.classList.toggle('on-glass', moving && tilt.over()); // (styles.css shows then that the dice lie on the glass)
     const shots: DieShot[] = [];
     const t = thrown;
     if (t) {
@@ -931,7 +932,7 @@ export function makeTable(el: HTMLElement): Table {
     const hits = l.tumble.go((now - l.last) / 1000, tilt.lean(), tilt.over());
     l.last = now;
     l.still = l.tumble.still() ? l.still || now : 0;
-    if (hits.length) sound.play(hits.sort((a, b) => b.force - a.force).slice(0, MOST_DICE), 0, 1 / Math.sqrt(l.dice.size));
+    if (hits.length) sound.play(hits.sort((a, b) => b.force - a.force).slice(0, MOST_DICE), 0, 1 / Math.sqrt(l.dice.size), tilt.over() ? 'glass' : undefined);
     for (const [d, die] of l.dice) {
       const rested = d.roll.seconds < Infinity;
       if (die.rests() === rested) continue;

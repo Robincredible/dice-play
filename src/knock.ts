@@ -83,6 +83,11 @@ export const KNOCKS = {
     bands: [[0.162, 8], [0.781, 5], [0.352, 3.5], [0, 2], [0, 1], [0, 1]],
     soft: { slow: 5, pat: [2, 10, 420], drops: 0, rustle: { level: 0.254, ms: 24, high: 5000 }, muffle: 1900 },
   },
+  /** The glass of the screen, for dice that lie on it (see tumble.ts): a hard, bright click with hardly anything low in it. */
+  glass: {
+    gain: 0.5, tick: [0.3, 0.4], bright: [6000, 16000], pair: 0.8,
+    bands: [[0.02, 7], [0.1, 5], [0.5, 3], [1, 2.4], [0.7, 2], [0.2, 1.5]],
+  },
 } satisfies Record<string, Knock>;
 /** The name of a sound. */
 export type KnockId = keyof typeof KNOCKS;
