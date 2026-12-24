@@ -33,7 +33,7 @@ const ARM = 0.1;
 const FORGET = 1.2;
 
 /** Where the choice is kept in this browser. */
-const KEY = 'polydice-goblin.gravity';
+const KEYS = { gravity: 'polydice-goblin.gravity', realistic: 'polydice-goblin.realistic' };
 
 /**
  * The lean of the page, from the angles a browser gives for the phone: `beta` is how far its top is lifted, `gamma` how
@@ -109,18 +109,23 @@ export function makeJar() {
   };
 }
 
+/** How far the phone has to be past upright before its glass is the lower side, or its back again: at just upright it would go back and forth. */
+const PAST = 0.08;
+
 /** The switch for gravity, and what the phone feels. */
 export interface Tilt extends SensorSwitch {
   /** How the phone leans now. */
   lean(): Lean;
-  /** Whether it was tilted, compared to how it was held before. */
+  /** Whether its screen faces down, as when somebody lies on their back and holds it over their face. */
+  over(): boolean;
+  /** Whether it was tilted, or turned over, compared to how it was held before. */
   tipped(): boolean;
   /** Takes how it's held now as the usual way. */
   settle(): void;
 }
 
-/** Makes the switch, as it was left last time. `felt` runs after every measurement, `flicked` at a flick, with the way the dice should go, and `jolted` when it's moved, with the push the dice feel. */
-export function makeTilt(felt: () => void, flicked: (way: Lean) => void, jolted: (jolt: Jolt) => void): Tilt {
+/** Makes the switch, as it was left last time. (There are two: with `realistic`, dice also fall onto the glass, so only that one tells when the screen faces down.) `felt` runs after every measurement, `flicked` at a flick, with the way the dice should go, and `jolted` when it's moved, with the push the dice feel. */
+export function makeTilt(kind: keyof typeof KEYS, felt: () => void, flicked: (way: Lean) => void, jolted: (jolt: Jolt) => void): Tilt {
   const spot = makeFlickSpotter();
   const jar = makeJar();
   let turn: Lean = { x: 0, z: 0 }; // how quickly the sides come up faster
@@ -129,6 +134,8 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void, jolted:
   let lean: Lean = { x: 0, z: 0 };
   let usual: Lean | null = null; // (none before the first measurement)
   let last = 0;
+  let over = false;
+  let was = false; // the same, when it was held the usual way
 
   /** Goes a part of the way from one lean to another: `seconds` is how much time went by, `slow` how long it takes to get most of the way. */
   const toward = (from: Lean, to: Lean, seconds: number, slow: number): Lean => {
@@ -141,7 +148,7 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void, jolted:
 
   /** Works out how fast the sides of the phone come up, and how quickly that changes. */
   function lifted(to: Lean, seconds: number) {
-    const k = seconds > 0 && usual ? -ARM / seconds / Math.sqrt(Math.max(0.25, 1 - to.x ** 2 - to.z ** 2)) : 0;
+    const k = seconds > 0 && usual ? -ARM / seconds / Math.sqrt(Math.max(0.25, 1 - to.x ** 2 - to.z ** 2)) * (down![2] > 0 ? -1 : 1) : 0;
     const [x, z] = [(to.x - sides.of.x) * k, (to.z - sides.of.z) * k];
     turn = k ? { x: (x - sides.x) / seconds, z: (z - sides.z) / seconds } : { x: 0, z: 0 };
     sides = { x, z, of: to };
@@ -154,6 +161,8 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void, jolted:
     const seconds = Math.min(1, (now - last) / 1000);
     last = now;
     down = downOf(e.beta, e.gamma);
+    if (kind === 'realistic' && Math.abs(down[2]) > PAST) over = down[2] > 0;
+    if (!usual) was = over;
     const to = leanOf(e.beta, e.gamma, turned());
     lifted(to, seconds);
     lean = usual ? toward(lean, to, seconds, STEADY) : to;
@@ -174,14 +183,15 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void, jolted:
     if (jolt) jolted(jolt);
   }
 
-  const button = makeSensorSwitch(KEY, { deviceorientation: held, devicemotion: moved });
+  const button = makeSensorSwitch(KEYS[kind], { deviceorientation: held, devicemotion: moved });
   return {
     ...button,
     /** The same, but it forgets how the phone was held: that may be long ago when it's turned on again. */
     turn(want) { usual = null; lean = { x: 0, z: 0 }; return button.turn(want); },
     lean: () => lean,
-    tipped: () => Boolean(usual) && tipped(usual!, lean),
+    over: () => over,
+    tipped: () => Boolean(usual) && (over !== was || tipped(usual!, lean)),
     /** Until the first measurement there is nothing to take. */
-    settle() { if (usual) usual = lean; },
+    settle() { if (usual) [usual, was] = [lean, over]; },
   };
 }

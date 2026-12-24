@@ -14,6 +14,14 @@ import { addScaled, blend, cross, dot, ease, flatEnd, GRAVITY, liesFlat, makeBod
 /** How far the table leans to the right (x) and toward the viewer (z), see tilt.ts. */
 interface Lean { x: number; z: number }
 
+/**
+ * The glass of the screen, for the "Realistic" switch: somebody who lies on their back and holds the phone over their face sees the dice
+ * fall toward them, onto the glass. Then the glass is the floor and the table the lid. All sums here have their floor
+ * at height 0 with up away from it, so for that time everything is counted from the glass: `at` is the middle of it on the
+ * table's measures, and `turn` how a die is turned from there to here. Its walls are the sides of the picture.
+ */
+export interface Glass { at: Vec3; turn: Quat; walls: Wall[] }
+
 /** Less than this is flat (0.05 is 3 degrees): dice stay where they are. */
 const FLAT = 0.05;
 /** How fast a die that lies flat slides down when the table stands upright, and so less for a slighter tilt. */
@@ -43,6 +51,8 @@ const HELP = 8;
 const OFF = 0.5;
 /** And if it still can't get flat between other dice for this long (seconds), it's rolled again toward the middle, like a cocked die at a real table. */
 const COCKED = 3.5;
+/** A die that floats in front of the viewer goes back this high over the glass, before it falls onto it. */
+export const OFF_GLASS = 4;
 /** How long a die that floats in front of the viewer takes to fall (seconds), and how fast it hits the table then: a bit slower than it looks, or it would jump up very high. */
 const FALL = 0.5;
 const LANDING = 14;
@@ -96,7 +106,7 @@ interface Loose {
   /** For how long it has hardly moved without lying flat. */
   leaning: number;
   /** A die in the air: where it is at each moment, for how long already, when a corner can touch the table again, how fast it's then, and the flick that waits for that. */
-  fall: { at: (t: number) => Vec3; t: number; until: number; velocity: Vec3; push: Lean | null } | null;
+  fall: { at: (t: number) => Vec3; t: number; until: number; velocity: Vec3; push: Lean | null; free?: boolean } | null;
 }
 
 /** A die as the page sees it. */
@@ -111,8 +121,8 @@ export interface TumblingDie {
 /** The dice on the leaning table. */
 export interface Tumble {
   dice: TumblingDie[];
-  /** Goes on for so many seconds with the table leaning like this. Gives the hits, for their sound. */
-  go(seconds: number, lean: Lean): Impact[];
+  /** Goes on for so many seconds with the table leaning like this, or with the glass as its floor (`over`). Gives the hits, for their sound. */
+  go(seconds: number, lean: Lean, over?: boolean): Impact[];
   /** The phone was flicked: sends all dice off that way (its length, up to 1, says how hard). Ones that still fall go once they have landed. */
   flick(way: Lean): void;
   /** The phone was moved, and the dice feel a push like in a jar: this much speed to the right (x), up, and to the viewer (z), in metres per second. `turn` goes up too, but at the right side (x) and the near side (z), and down at the other. */
@@ -125,20 +135,31 @@ export interface Tumble {
   fair(): boolean;
   /** Takes a die off the table. */
   drop(die: TumblingDie): void;
-  /** Sets other edges for the table. */
-  fit(walls: Wall[]): void;
+  /** Sets other edges for the table, and another glass. */
+  fit(walls: Wall[], glass?: Glass): void;
 }
 
 /**
  * Puts dice on a table that starts to lean. The ones that don't rest go on moving as they did. A die that was held up close
  * falls down first, to the place `onto` on the table, and only then goes where the table leans. `fair`: whether its number came from a roll.
+ * With a `glass` the dice can also lie on that, and do from the start when `over`.
  */
-export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean; fair?: boolean; onto?: Vec3 }[], walls: Wall[], lean: Lean, random: () => number = Math.random): Tumble {
+export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean; fair?: boolean; onto?: Vec3 }[], edges: Wall[], leaning: Lean, random: () => number = Math.random, glass: Glass | null = null, over = false): Tumble {
+  over &&= Boolean(glass);
+  let walls = over ? glass!.walls : edges;
+  let lean = seen(leaning);
   let loose = dice.map(({ type, motion, rests, fair = true, onto }): Loose => {
-    const body = makeBody({ shape: shapeOf(type), start: motion });
+    const start = over ? toGlass(motion) : motion;
+    const body = makeBody({ shape: shapeOf(type), start });
     body.rests = rests && !onto;
     const l: Loose = { body, fair, down: -Infinity, time: 0, pushed: COCKED, heard: RATTLE, leaning: 0, fall: null };
-    if (onto) {
+    if (onto && over) {
+      // Up close is on this side of the glass. So it first goes back in, softly, and then falls.
+      const [from, to] = [start.position, toGlass({ ...motion, position: onto }).position];
+      const way = addScaled(to, from, -1);
+      l.fall = { at: (t) => addScaled(from, way, (t / FALL) ** 2 * (3 - (2 * t) / FALL)), t: 0, until: FALL, velocity: [0, 0, 0], push: null, free: true };
+      turnAtRandom(l, FALL);
+    } else if (onto) {
       // (Until it's so low that a corner could touch the table. It goes ever faster and straight to its place, so it stays at the same point of the screen.)
       const until = FALL * Math.sqrt((motion.position[1] - body.shape.reach) / (motion.position[1] - onto[1]));
       const way = addScaled(onto, motion.position, -1);
@@ -154,6 +175,51 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   let quiet = 0; // for how long no die has got any further down since then
   let since = 0; // and how long ago that change was
   let slide = -HOLDS; // for how much longer the dice slide on after a swing
+
+  /** A lean of the page as it is on the floor of that moment: from the glass, the bottom of the page is the other way. */
+  function seen({ x, z }: Lean): Lean { return over ? { x, z: -z } : { x, z }; }
+
+  /** The turn back, from here to the glass. */
+  function back(): Quat { const [x, y, z, w] = glass!.turn; return [-x, -y, -z, w]; }
+
+  /** How a die moves, counted from the glass instead of the table. */
+  function toGlass({ position, velocity, spin, rotation }: Motion): Motion {
+    const q = back();
+    return { position: rotate(q, addScaled(position, glass!.at, -1)), velocity: rotate(q, velocity), spin: rotate(q, spin), rotation: mulQuat(q, rotation) };
+  }
+
+  /** And the other way round. */
+  function fromGlass({ position, velocity, spin, rotation }: Motion): Motion {
+    const q = glass!.turn;
+    return { position: addScaled(glass!.at, rotate(q, position), 1), velocity: rotate(q, velocity), spin: rotate(q, spin), rotation: mulQuat(q, rotation) };
+  }
+
+  /** The phone was turned over: the other side is the floor now. The dice stay where they are, and fall from there. */
+  function flip() {
+    for (const l of loose) {
+      const b = l.body;
+      if (l.fall) {
+        const { at, t } = l.fall;
+        b.vel = addScaled(l.fall.velocity, l.fall.velocity, -1);
+        if (t > STEP) b.vel = addScaled(b.vel, addScaled(at(t), at(t - STEP), -1), 1 / STEP);
+        l.fall = null;
+      }
+      const m = { position: b.pos, velocity: b.vel, spin: b.spin, rotation: b.rot };
+      const now = over ? fromGlass(m) : toGlass(m);
+      [b.pos, b.vel, b.spin, b.rests, b.still] = [now.position, now.velocity, now.spin, false, 0];
+      turned(b, now.rotation);
+      [l.down, l.time, l.leaning] = [-Infinity, 0, 0];
+    }
+    over = !over;
+    walls = over ? glass!.walls : edges;
+    quiet = since = 0;
+  }
+
+  /** The number that counts. On the glass that's the one the viewer sees through it, so the one at the bottom. (A D4 has none there that counts: as always, it's the one at the tip.) */
+  function numberOf({ shape, rot }: Body): number {
+    if (!over || shape.sides.length === 4) return topSide(shape, rot).number;
+    return shape.sides.reduce((best, f) => (rotate(rot, f.normal)[1] < rotate(rot, best.normal)[1] ? f : best)).number;
+  }
 
   /** Gives a die in the air just the spin with which it's turned some way or other after so many seconds, every way as likely. That makes its number fair, and looks like any toss. */
   function turnAtRandom(l: Loose, seconds: number) {
@@ -234,7 +300,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     fall!.t = Math.min(fall!.until, fall!.t + STEP);
     turn(b);
     const [x, y, z] = fall!.at(fall!.t);
-    b.pos = [x, Math.max(y, reachOf(b.corners, 0, -1, 0)), z]; // (right after a flick a corner could still be in the table)
+    b.pos = [x, fall!.free ? y : Math.max(y, reachOf(b.corners, 0, -1, 0)), z]; // (right after a flick a corner could still be in the table)
     if (fall!.t < fall!.until) return;
     b.vel = fall!.velocity;
     l.fall = null;
@@ -261,7 +327,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   function hold(b: Body) {
     for (const w of walls) {
       const n: Vec3 = [-w.nx, 0, -w.nz];
-      const room = w.far + b.shape.rest - b.pos[0] * w.nx - b.pos[2] * w.nz;
+      const room = w.far + (w.slope ?? 0) * b.pos[1] + b.shape.rest - b.pos[0] * w.nx - b.pos[2] * w.nz;
       const over = reachOf(b.corners, w.nx, 0, w.nz) - room;
       if (over <= 0) continue;
       let hard = 0;
@@ -354,8 +420,12 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   /** What the page gets to see of a die. */
   const show = ({ body: b }: Loose): TumblingDie => ({
     rests: () => b.rests,
-    number: () => topSide(b.shape, b.rot).number,
-    motion: () => ({ position: b.pos, velocity: b.vel, spin: b.spin, rotation: b.rot }),
+    number: () => numberOf(b),
+    /** (Always on the table's measures, also from the glass.) */
+    motion() {
+      const m = { position: b.pos, velocity: b.vel, spin: b.spin, rotation: b.rot };
+      return over ? fromGlass(m) : m;
+    },
   });
   const shown = loose.map(show);
   const mine = new Map(shown.map((die, i) => [die, loose[i]!]));
@@ -363,15 +433,16 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   return {
     dice: shown,
     /** Takes as many whole steps as fit in the time, and keeps the rest for the next picture. */
-    go(seconds, now) {
-      lean = now;
+    go(seconds, now, turnedOver = false) {
+      if (glass && turnedOver !== over) flip();
+      lean = seen(now);
       left += Math.min(LONGEST, seconds);
       near = nearby(pairs);
       for (; left >= STEP; left -= STEP) step();
       return loose.flatMap((l) => {
         const hits = l.body.impacts.splice(0).sort((a, b) => b.force - a.force);
         l.heard = l.heard >= RATTLE && hits.length ? 0 : l.heard + seconds;
-        return l.heard ? [] : hits.slice(0, 1); // (the hardest)
+        return l.heard ? [] : hits.slice(0, 1).map((h) => (over ? { t: h.t, force: h.force, x: h.x, dice: h.dice } : h)); // (the hardest; and on the glass there is no water or grass)
       });
     },
     /** (The table counts as moved, so nobody is tired.) */
@@ -386,10 +457,12 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
       if (x || z) slide = SLIDE;
       for (const l of loose) {
         const { pos, rests } = l.body;
-        const lift = up + HOP * Math.hypot(x, z) + (turn.x * pos[0]) / wide + (turn.z * pos[2]) / long;
+        // (Up from the page is down onto the glass.)
+        const way = over ? -1 : 1;
+        const lift = HOP * Math.hypot(x, z) + way * (up + (turn.x * pos[0]) / wide + (way * turn.z * pos[2]) / long);
         if (!x && !z && (lift <= 0 && rests || !lift)) continue;
         quiet = since = 0;
-        jolt(l, x * SWING, lift * SWING, z * SWING);
+        jolt(l, x * SWING, lift * SWING, way * z * SWING);
       }
     },
     /** (Ones that still fall are turning at random already.) */
@@ -405,6 +478,10 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
       pairs = pairUp(loose.map((l) => l.body));
     },
     /** Dice that are outside of them are pushed in at the next step. */
-    fit(now) { walls = now; },
+    fit(now, newGlass) {
+      edges = now;
+      if (glass && newGlass) glass = newGlass;
+      walls = over ? glass!.walls : edges;
+    },
   };
 }

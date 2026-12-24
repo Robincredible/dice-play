@@ -2,8 +2,9 @@
 // over the background. No 3D library: there are dice and their shadows, so two small shader programs
 // do it. What's inside the resin (swirls, flakes, glitter, bubbles) is worked out per pixel, by
 // following the light into the die. DESIGNS lists the looks to pick from.
-import { cross, dot, rotate, shapeOf, type DieType, type Quat, type Shape, type Vec3, type Wall } from './physics.js';
+import { cross, dot, rotate, shapeOf, turnTo, type DieType, type Quat, type Shape, type Vec3, type Wall } from './physics.js';
 import { sideText } from './diceset.js';
+import type { Glass } from './tumble.js';
 import { density, growth } from './pixels.js';
 
 /**
@@ -116,16 +117,22 @@ export interface DieView {
   inView(position: Vec3, spot: Spot): boolean;
   /** The place at this height over the table that is seen at a point of the screen (-1 to 1, right and up), for a die drawn with the spot in the middle (0, 0). */
   under(x: number, y: number, height: number): Vec3;
+  /** The point so far behind the glass, at a point of the screen (-1 to 1). */
+  inFront(x: number, y: number, behind: number): Vec3;
   /** Where on the table a die is seen, and how big (pixels from the top left; `size` is its width). */
   onScreen(position: Vec3, spot: Spot): { x: number; y: number; size: number };
   /** Where a die is held up to the camera so that it's seen this big (pixels) at a point of the screen (-1 to 1; or leave it in the middle and move it with a spot, then it's seen straight from the front). */
   heldUp(size: number, x?: number, y?: number): Vec3;
   /** The edges of the picture as walls on the table, so dice stay in view. */
   walls(): Wall[];
+  /** The glass of the screen, for dice that lie on it when the phone is held over the viewer (see tumble.ts). */
+  glass(): Glass;
 }
 
 const LENS = Math.tan((28 / 2) * Math.PI / 180); // the camera sees 28 degrees, top to bottom
 const ROOMY = 10; // so many dice have enough room on the table at their usual size
+/** How far the glass is from the camera, compared to the table. A few dice on it look half as big again; more of them need more room. */
+const glassAt = (dice: number) => Math.min(0.85, 0.6 + 0.03 * dice);
 const TILT = (60 * Math.PI) / 180; // it looks down on the table by 60 degrees, so the top number is easy to read
 /** From the table to the camera, and what is up in the picture. */
 export const TO_CAMERA: Vec3 = [0, Math.sin(TILT), Math.cos(TILT)];
@@ -700,6 +707,7 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   /** How big the table is now, as width / height, and how far away the camera stands. */
   let wide = 1;
   let far = 30;
+  let many = 1; // how many dice there is room for
   /** The camera for a die that stops at this spot (see uCam in PROJECT). */
   const camera = (spot: Spot): [number, number, number, number] => [far, wide, spot.x, spot.y];
   const [C, S] = [Math.cos(TILT), Math.sin(TILT)];
@@ -720,6 +728,7 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
   return {
     /** A die is about a fifth of the table's shorter side, within limits. (The upper one grows with a big screen.) From ROOMY dice on they get smaller, so that together they take the same room. */
     resize(dice = 1) {
+      many = dice;
       const w = table.clientWidth || 1;
       const h = table.clientHeight || 1;
       wide = w / h;
@@ -808,6 +817,12 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
       return Math.abs(sx) < 1 + room / wide && Math.abs(sy) < 1 + room;
     },
     under,
+    /** (The same sums as heldUp, with the distance from the camera.) */
+    inFront(x, y, behind) {
+      const depth = far * glassAt(many) + behind;
+      const [near, right, up] = [far - depth, x * LENS * wide * depth, y * LENS * depth];
+      return [right, near * S + up * C, near * C - up * S];
+    },
     /** The same sums as project() in the shaders, in pixels. */
     onScreen([x, y, z], spot) {
       const depth = far - (y * S + z * C);
@@ -836,6 +851,17 @@ export async function makeDieView(table: HTMLElement, redraw: () => void = () =>
         const [nx, nz] = [(b[2] - a[2]) / long, -(b[0] - a[0]) / long];
         return { nx, nz, far: a[0] * nx + a[2] * nz };
       });
+    },
+    /** A plane straight in front of the camera, as big as the picture is there. Seen from the glass, the picture gets wider toward the table, and so do its walls. */
+    glass() {
+      const deep = far * glassAt(many);
+      const near = far - deep;
+      const [across, tall] = [LENS * wide, LENS];
+      return {
+        at: [0, near * S, near * C],
+        turn: turnTo([0, 1, 0], [0, -S, -C], [1, 0, 0]),
+        walls: [[1, 0, across], [-1, 0, across], [0, 1, tall], [0, -1, tall]].map(([nx, nz, slope]) => ({ nx: nx!, nz: nz!, far: slope! * deep - 0.7, slope: slope! })),
+      };
     },
   };
 }
