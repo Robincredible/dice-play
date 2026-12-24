@@ -282,7 +282,7 @@ export function topSide(shape: Shape, q: Quat): Side {
 // ---------------------------------------------------------------- the throw
 
 /** One hit: when (seconds), how hard (0 to 1), where, and whether it was against another die instead of the table. `z` is only there when the die really came down on the table, and not for a hit against another die or the edge of the picture. */
-export interface Impact { t: number; force: number; x: number; z?: number; dice: boolean }
+export interface Impact { t: number; force: number; x: number; z?: number; dice: boolean; /** Against the glass of the screen, from inside. */ glass?: boolean }
 /** How a die moves at one moment: where it is, how fast it moves and spins, and how it's turned. */
 export interface Motion { position: Vec3; velocity: Vec3; spin: Vec3; rotation: Quat }
 /** A finished roll: what came up, how long it took, where the die was all along, and its hits. */

@@ -15,7 +15,7 @@ import { addScaled, blend, cross, dot, ease, flatEnd, GRAVITY, liesFlat, makeBod
 interface Lean { x: number; z: number }
 
 /**
- * The glass of the screen, for the "Realistic" switch: somebody who lies on their back and holds the phone over their face sees the dice
+ * The glass of the screen, for the "Overhead" switch: somebody who lies on their back and holds the phone over their face sees the dice
  * fall toward them, onto the glass. Then the glass is the floor and the table the lid. All sums here have their floor
  * at height 0 with up away from it, so for that time everything is counted from the glass: `at` is the middle of it on the
  * table's measures, and `turn` how a die is turned from there to here. Its walls are the sides of the picture.
@@ -77,6 +77,14 @@ const FASTEST = 30;
 /** The glass of the screen is the lid of the jar: this high over the table, and dice bounce back from it with this part of their speed. */
 const LID = 5;
 const BACK = 0.4;
+/**
+ * With the glass of the "Overhead" switch the jar is higher, so there is time to bounce dice up again and again, like a ball on a
+ * racket. From this height on a die that jumps up comes toward the viewer (see near).
+ */
+const TALL = 8;
+const COMES = 2.2;
+/** A die that leaves the table faster than this turns at random in the air. */
+const JUMP = 8;
 /** For so long after each push (seconds) the table hardly holds the dice, so they slide on instead of stopping at once. */
 const SLIDE = 0.1;
 const SLIPPERY = 0.12;
@@ -105,6 +113,8 @@ interface Loose {
   heard: number;
   /** For how long it has hardly moved without lying flat. */
   leaning: number;
+  /** Whether it was down at the table since that is the floor. (Else it's still on its way there from the glass.) */
+  below: boolean;
   /** A die in the air: where it is at each moment, for how long already, when a corner can touch the table again, how fast it's then, and the flick that waits for that. */
   fall: { at: (t: number) => Vec3; t: number; until: number; velocity: Vec3; push: Lean | null; free?: boolean } | null;
 }
@@ -117,6 +127,8 @@ export interface TumblingDie {
   number(): number;
   /** Where it is, how it's turned and how it moves. */
   motion(): Motion;
+  /** How far a die that jumped up from the table is on its way to the glass: 0 (not far) to 1 (there). Always 0 without a glass, or when that is the floor. */
+  near(): number;
 }
 /** The dice on the leaning table. */
 export interface Tumble {
@@ -152,7 +164,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     const start = over ? toGlass(motion) : motion;
     const body = makeBody({ shape: shapeOf(type), start });
     body.rests = rests && !onto;
-    const l: Loose = { body, fair, down: -Infinity, time: 0, pushed: COCKED, heard: RATTLE, leaning: 0, fall: null };
+    const l: Loose = { body, fair, down: -Infinity, time: 0, pushed: COCKED, heard: RATTLE, leaning: 0, below: false, fall: null };
     if (onto && over) {
       // Up close is on this side of the glass. So it first goes back in, softly, and then falls.
       const [from, to] = [start.position, toGlass({ ...motion, position: onto }).position];
@@ -208,7 +220,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
       const now = over ? fromGlass(m) : toGlass(m);
       [b.pos, b.vel, b.spin, b.rests, b.still] = [now.position, now.velocity, now.spin, false, 0];
       turned(b, now.rotation);
-      [l.down, l.time, l.leaning] = [-Infinity, 0, 0];
+      [l.down, l.time, l.leaning, l.below] = [-Infinity, 0, 0, false];
     }
     over = !over;
     walls = over ? glass!.walls : edges;
@@ -281,6 +293,18 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     [l.time, l.pushed, l.leaning] = [0, 0, 0];
   }
 
+  /** How high the lid is now. (From the glass, the table is the lid.) */
+  const lid = () => (glass && !over ? TALL : LID);
+
+  /** How long a die that goes up this fast stays in the air, also when it bounces off the lid. */
+  function flight(up: number, reach: number): number {
+    const room = lid() - 2 * reach;
+    const rest = up ** 2 - 2 * GRAVITY * room; // (what is left of its speed at the lid, squared)
+    if (rest <= 0) return (2 * up) / GRAVITY;
+    const back = Math.sqrt(rest) * BACK;
+    return (up - Math.sqrt(rest) + Math.sqrt(back ** 2 + 2 * GRAVITY * room) - back) / GRAVITY;
+  }
+
   /** Gives a die speed when the phone is moved, on top of what it has. One that falls down from up close keeps it for when it lands, and one that was only laid down is tossed, so chance decides. */
   function jolt(l: Loose, x: number, up: number, z: number) {
     const b = l.body;
@@ -290,7 +314,11 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     const vel: Vec3 = [to[0] * slower, to[1] * slower, to[2] * slower];
     if (l.fall) l.fall.velocity = vel;
     else if (!l.fair && Math.hypot(vel[0], vel[2]) > FLICK) toss(l, vel[0], vel[2]);
-    else [b.vel, b.rests, b.still] = [vel, false, 0];
+    else {
+      [b.vel, b.rests, b.still] = [vel, false, 0];
+      // (Bounced straight up it would hardly turn, and come down on the same number.)
+      if (glass && !over && up > 0 && vel[1] > JUMP && b.pos[1] < COMES) turnAtRandom(l, flight(vel[1], b.shape.reach));
+    }
     [l.time, l.leaning] = [0, 0];
   }
 
@@ -409,8 +437,11 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
         continue;
       }
       hold(b);
-      const over = b.pos[1] + reachOf(b.corners, 0, 1, 0) - LID;
-      if (over > 0 && b.vel[1] > 0) b.vel = [b.vel[0], -b.vel[1] * BACK, b.vel[2]];
+      l.below ||= b.pos[1] < COMES;
+      if (b.vel[1] > 0 && b.pos[1] + reachOf(b.corners, 0, 1, 0) > lid()) {
+        if (glass && !over && l.below) b.impacts.push({ t: 0, force: Math.min(1, b.vel[1] / 20), x: b.pos[0], dice: false, glass: true });
+        b.vel = [b.vel[0], -b.vel[1] * BACK, b.vel[2]];
+      }
       if (quiet > ENOUGH + FADE) b.spin = [b.spin[0] * 0.993, b.spin[1], b.spin[2] * 0.993];
       settle(l);
       if (goes(l)) b.still = 0; // (one that slides slowly isn't there yet)
@@ -418,16 +449,17 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   }
 
   /** What the page gets to see of a die. */
-  const show = ({ body: b }: Loose): TumblingDie => ({
+  const show = (l: Loose, b = l.body): TumblingDie => ({
     rests: () => b.rests,
     number: () => numberOf(b),
+    near: () => (glass && !over && !l.fall && l.below ? Math.max(0, Math.min(1, (b.pos[1] - COMES) / (TALL - b.shape.reach - COMES))) : 0),
     /** (Always on the table's measures, also from the glass.) */
     motion() {
       const m = { position: b.pos, velocity: b.vel, spin: b.spin, rotation: b.rot };
       return over ? fromGlass(m) : m;
     },
   });
-  const shown = loose.map(show);
+  const shown = loose.map((l) => show(l));
   const mine = new Map(shown.map((die, i) => [die, loose[i]!]));
 
   return {

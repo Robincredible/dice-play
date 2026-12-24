@@ -47,12 +47,14 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .room:has(picture:not(.gone)) ~ #table .dice-hint { border-radius: 24px; background: rgba(12, 14, 26, .7); }
 @media (prefers-reduced-motion: reduce) { .room picture { transition: none; animation: none; } }
 
-/* With the "Realistic" switch the dice can lie on the glass of the screen. Then the scenery is far behind them: it gets blurred,
+/* With the "Overhead" switch the dice can lie on the glass of the screen. Then the scenery is far behind them: it gets blurred,
    as a camera sees it when it looks at something close. (It comes and goes
    slowly. When the phone is turned back halfway, it goes back from where it is.) */
 .room { transition: filter .9s ease-in-out, transform .9s ease-in-out; }
 .on-glass .room { filter: blur(calc(5 * var(--px))); transform: scale(1.05); } /* (a bit bigger, or the blur would fade out at the edges) */
 .on-glass .room::after { animation-play-state: paused; } /* (a blur that has to follow the firelight is work for each picture) */
+/* (A die that jumps up to the glass is there for only half a second.) */
+.jumps .room { transition-duration: .25s; }
 @media (prefers-reduced-motion: reduce) { .room { transition: filter .9s ease-in-out; } } /* (still a soft fade, but the scenery doesn't grow slowly) */
 
 /* ---- The table (src/table.ts): the dice roll on a see-through canvas over the background. */
@@ -89,7 +91,12 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-hint .dice-first:hover { border-color: rgba(255, 255, 255, .5); }
 @media (min-width: 901px) { .dice-hint { font-size: calc(24 * var(--px)); color: #fff; } }
 @keyframes hint { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .dice-hint, .dice-out::after { animation: none; } }
+/* What to do with Overhead, for a few seconds under the buttons along the top. */
+.dice-tip {
+  position: absolute; z-index: 5; top: calc(72 * var(--px) + var(--safe-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; margin: 0; pointer-events: none;
+  padding: calc(10 * var(--px)) calc(14 * var(--px)); border-radius: calc(22 * var(--px)); background: rgba(12, 14, 26, .88); text-align: center; text-wrap: balance; font-size: calc(15 * var(--px)); font-weight: 600; animation: hint .3s both;
+}
+@media (prefers-reduced-motion: reduce) { .dice-hint, .dice-out::after, .dice-tip { animation: none; } }
 
 /* ---- The card with the result and everything to choose from, at the bottom. */
 .dice-cards { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(24 * var(--px) + var(--safe-bottom)); padding: 0 calc(12 * var(--px)); display: flex; justify-content: center; pointer-events: none; }
@@ -150,7 +157,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-switch.waits::after { content: ""; position: absolute; inset: auto 0 0; height: calc(3 * var(--px)); background: #e50914; transform-origin: left; animation: runs-out 5s linear forwards; }
 @keyframes runs-out { to { transform: scaleX(0); } }
 .dice-extra .dice-edge button { width: auto; font-size: inherit; line-height: inherit; background: none; }
-/* (Shake, Gravity and Realistic stay side by side, also when they don't fit beside the rest.) */
+/* (Shake, Gravity and Overhead stay side by side, also when they don't fit beside the rest.) */
 .dice-extra > .dice-move { gap: calc(6 * var(--px)); background: none; }
 .dice-extra .dice-move button { width: auto; font-size: inherit; line-height: inherit; }
 .dice-extra button:disabled, .dice-extra [aria-disabled="true"] { opacity: .45; cursor: default; }
