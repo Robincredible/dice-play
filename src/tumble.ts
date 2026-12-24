@@ -2,7 +2,7 @@
 // will be moved. So this takes the same small steps as physics.ts, but just enough of them for the next picture,
 // with gravity pulling to whichever side is the lowest at that moment. No browser code in here, so the tests can run it.
 //
-// When the phone is swung, the dice keep the speed it had, and a flick or a shake throws them. Otherwise nothing but
+// The phone is like a jar: moving it pushes the dice, they bounce off its sides and lid, and a flick or a shake throws them. Otherwise nothing but
 // gravity, the table, its edges and the other dice moves them. On a slight tilt a die that lies flat only slides down a
 // little, on its side. It tips over when gravity points past the edge it lies on, like a real one: a round D20
 // long before a D6, and a D4 last.
@@ -51,20 +51,31 @@ const FLICK = 6;
 const HARDER = 7;
 /** How fast a flick throws a die up that was only laid down. */
 const TOSS = 9;
-/** A swing of the arm: how much speed dice get for every metre per second the phone loses, and the fastest it can make them. */
-const SWING = 16;
-const FASTEST = 20;
-/** For so long after each push of a swing (seconds) the table hardly holds the dice, so they slide on instead of stopping at once. */
-const SLIDE = 0.25;
+/**
+ * How much speed dice get for every metre per second the phone changes its speed by. A real D6 is 16 millimetres thick, so that tells how
+ * many of the table's measures go in a metre. This is the speed with which a die here flies as many times its own size
+ * as the real one would, times LIVELY because a small screen makes everything look tamer. (How heavy a die is makes no difference:
+ * a heavier one needs more force for the same speed, and that's just what the hand gives it.)
+ */
+const REAL = 0.016;
+const LIVELY = 1.4;
+const SWING = LIVELY * Math.sqrt((GRAVITY * SIDE * 2 * shapeOf('d6').rest) / REAL / 9.81);
+/** A hand never moves a jar perfectly straight, so this part of every push along the table also goes up, and the dice tumble instead of only sliding. */
+const HOP = 0.25;
+/** The fastest that can make them. */
+const FASTEST = 30;
+/** The glass of the screen is the lid of the jar: this high over the table, and dice bounce back from it with this part of their speed. */
+const LID = 5;
+const BACK = 0.4;
+/** For so long after each push (seconds) the table hardly holds the dice, so they slide on instead of stopping at once. */
+const SLIDE = 0.1;
 const SLIPPERY = 0.12;
 /** And for so long after that it holds them firmly, so fast ones trip and tumble. */
 const HOLDS = 0.5;
-/** A shake throws dice up this fast, and a hard one this much faster. Each goes a bit its own way, by at most this part. */
+/** With shaking switched on, a shake also throws dice up this fast, and a hard one this much faster. Each goes a bit its own way, at most this fast. */
 const UP = 9;
 const HIGHER = 5;
-const APART = 0.4;
-/** A flick that comes so soon after a shake (seconds) is a part of it. */
-const SAME = 0.2;
+const APART = 4;
 /** A die makes at most one sound in this time (seconds): dice that are pressed against each other would rattle like a machine. */
 const RATTLE = 0.06;
 /** The most time one picture can catch up (seconds); after a longer pause the dice just go on from where they were. */
@@ -104,10 +115,10 @@ export interface Tumble {
   go(seconds: number, lean: Lean): Impact[];
   /** The phone was flicked: sends all dice off that way (its length, up to 1, says how hard). Ones that still fall go once they have landed. */
   flick(way: Lean): void;
-  /** The phone was swung and slows down now: the dice keep this much of its speed (metres per second). */
-  swing(speed: Lean): void;
-  /** The phone was shaken: throws all dice up and off that way (its length, up to 1, says how hard sideways, and `hard` how high). Every one becomes a new roll. */
-  shake(way: Lean, hard: number): void;
+  /** The phone was moved, and the dice feel a push like in a jar: this much speed to the right (x), up, and to the viewer (z), in metres per second. `turn` goes up too, but at the right side (x) and the near side (z), and down at the other. */
+  jolt(push: Lean & { up?: number; turn?: Lean }): void;
+  /** The phone was shaken: throws all dice up (`hard`, up to 1, says how high), however they're already going. Every one becomes a new roll. */
+  shake(hard: number): void;
   /** Whether all dice lie still, and none is about to get going. */
   still(): boolean;
   /** Whether chance decided every number: not for dice that were laid down with a number and only slid or tipped from there. */
@@ -193,27 +204,27 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   /** Sends a die off after a flick. */
   const flick = (l: Loose, { x, z }: Lean) => push(l, x, z, FLICK + HARDER * Math.min(1, Math.hypot(x, z)));
 
-  /** Throws a die up and off after a shake. It really flies, so it can hit others, and it turns in the air just so that it comes down some way or other, whatever it showed before. */
-  function shake(l: Loose, { x, z }: Lean, hard: number) {
+  /** Throws a die up after a shake. It really flies, so it can hit others, and it turns in the air just so that it comes down some way or other, whatever it showed before. */
+  function shake(l: Loose, hard: number) {
     /** How much it goes its own way. */
     const own = () => (random() - 0.5) * 2 * APART;
-    const [sx, sz] = [x + own(), z + own()];
     const up = (UP + HIGHER * hard) * (0.85 + random() * 0.3);
-    l.fair = true;
-    push(l, sx, sz, (FLICK + HARDER) * Math.min(1, Math.hypot(sx, sz)), up);
-    const { reach, rest } = l.body.shape;
-    turnAtRandom(l, (up + Math.sqrt(Math.max(0, up ** 2 - 2 * GRAVITY * (reach - rest)))) / GRAVITY);
+    const { vel, shape } = l.body;
+    Object.assign(l.body, { vel: [vel[0] + own(), up, vel[2] + own()], rests: false, still: 0 });
+    turnAtRandom(l, (up + Math.sqrt(Math.max(0, up ** 2 - 2 * GRAVITY * (shape.reach - shape.rest)))) / GRAVITY);
+    [l.time, l.pushed, l.leaning] = [0, 0, 0];
   }
 
-  /** Gives a die speed from a swing, on top of what it has, but never more than FASTEST that way. One in the air keeps it for when it lands. */
-  function carry(l: Loose, x: number, z: number) {
+  /** Gives a die speed when the phone is moved, on top of what it has. One that falls down from up close keeps it for when it lands, and one that was only laid down is tossed, so chance decides. */
+  function jolt(l: Loose, x: number, up: number, z: number) {
     const b = l.body;
-    const more = Math.hypot(x, z);
     const from = l.fall ? l.fall.velocity : b.vel;
-    const room = Math.max(0, Math.min(more, FASTEST - (from[0] * x + from[2] * z) / more));
-    const to = addScaled(from, [x / more, 0, z / more], room);
-    if (l.fall) l.fall.velocity = to;
-    else [b.vel, b.rests, b.still] = [to, false, 0];
+    const to = addScaled(from, [x, l.fall ? 0 : up, z], 1);
+    const slower = Math.min(1, FASTEST / (Math.hypot(...to) || 1));
+    const vel: Vec3 = [to[0] * slower, to[1] * slower, to[2] * slower];
+    if (l.fall) l.fall.velocity = vel;
+    else if (!l.fair && Math.hypot(vel[0], vel[2]) > FLICK) toss(l, vel[0], vel[2]);
+    else [b.vel, b.rests, b.still] = [vel, false, 0];
     [l.time, l.leaning] = [0, 0];
   }
 
@@ -332,6 +343,8 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
         continue;
       }
       hold(b);
+      const over = b.pos[1] + reachOf(b.corners, 0, 1, 0) - LID;
+      if (over > 0 && b.vel[1] > 0) b.vel = [b.vel[0], -b.vel[1] * BACK, b.vel[2]];
       if (quiet > ENOUGH + FADE) b.spin = [b.spin[0] * 0.993, b.spin[1], b.spin[2] * 0.993];
       settle(l);
       if (goes(l)) b.still = 0; // (one that slides slowly isn't there yet)
@@ -364,19 +377,25 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     /** (The table counts as moved, so nobody is tired.) */
     flick(way) {
       quiet = since = 0;
-      for (const l of loose) if (l.fall) l.fall.push = way; else if (l.pushed > SAME) flick(l, way);
+      for (const l of loose) if (l.fall) l.fall.push = way; else flick(l, way);
     },
-    /** (Nobody is tired after this either.) */
-    swing({ x, z }) {
-      if (!x && !z) return;
-      quiet = since = 0;
-      slide = SLIDE;
-      for (const l of loose) carry(l, x * SWING, z * SWING);
+    /** (Nobody is tired after this either. A push that only presses them down does nothing to the ones that lie still.) */
+    jolt({ x, z, up = 0, turn = { x: 0, z: 0 } }) {
+      const wide = Math.max(1, ...walls.map((w) => w.far * Math.abs(w.nx)));
+      const long = Math.max(1, ...walls.map((w) => w.far * Math.abs(w.nz)));
+      if (x || z) slide = SLIDE;
+      for (const l of loose) {
+        const { pos, rests } = l.body;
+        const lift = up + HOP * Math.hypot(x, z) + (turn.x * pos[0]) / wide + (turn.z * pos[2]) / long;
+        if (!x && !z && (lift <= 0 && rests || !lift)) continue;
+        quiet = since = 0;
+        jolt(l, x * SWING, lift * SWING, z * SWING);
+      }
     },
     /** (Ones that still fall are turning at random already.) */
-    shake(way, hard) {
+    shake(hard) {
       quiet = since = 0;
-      for (const l of loose) if (l.fall) l.fall.push = way; else shake(l, way, hard);
+      for (const l of loose) if (!l.fall) shake(l, hard);
     },
     still: () => loose.every((l) => l.body.rests && !goes(l)),
     fair: () => loose.every((l) => l.fair),

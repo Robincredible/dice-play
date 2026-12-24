@@ -6,7 +6,7 @@ import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide,
 import { backToLimit, momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_EVER, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
-import { leanOf, makeFlickSpotter, makeSwingSpotter, tipped } from '../src/tilt.ts';
+import { leanOf, makeFlickSpotter, makeJar, tipped } from '../src/tilt.ts';
 import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
@@ -287,72 +287,111 @@ test('a flick makes laid dice fair', () => {
   }
 });
 
-test('a swing of the arm carries dice along, further when it is faster, and walking or a gentle move does not', () => {
-  /** Swings the phone this far to the right (metres) in so many seconds, and gives what the dice keep of its speed at each of 60 moments a second. */
+/** What dice feel at each of 60 moments a second when the phone is pushed like this along x (metres per second, per second). */
+const jolts = (seconds: number, push: (t: number) => number) => {
+  const jar = makeJar();
+  return Array.from({ length: Math.round(seconds * 60) }, (_, i) => jar.moved({ x: push(i / 60), z: 0 }, (i * 1000) / 60));
+};
+
+test('dice act like in a jar: they stay behind when it starts to move, and fly on when it stops', () => {
+  /** A swing of the arm to the right: how far a D20 gets to the left and to the right of where it lay. */
   const swing = (far: number, seconds: number) => {
-    const spot = makeSwingSpotter();
-    return Array.from({ length: 60 }, (_, i) => spot.moved({ x: i / 60 < seconds ? ((2 * Math.PI * far) / seconds ** 2) * Math.sin((2 * Math.PI * i) / 60 / seconds) : 0, z: 0 }, (i * 1000) / 60));
-  };
-  /** How far a D20 gets to the right after such a swing. */
-  const gets = (far: number, seconds: number) => {
     const wide = PHONE.map((w) => ({ ...w, far: 40 }));
     const table = makeTumble([{ type: 'd20', motion: rollDie('d20', 16, seeded(6), 20).motion(9), rests: true }], wide, { x: 0, z: 0 }, seeded(6));
-    const from = table.dice[0]!.motion().position[0];
-    for (const c of swing(far, seconds)) { if (c) table.swing(c); table.go(1 / 60, { x: 0, z: 0 }); }
+    /** Where it is. */
+    const at = () => table.dice[0]!.motion().position[0];
+    const from = at();
+    let [left, right] = [0, 0];
+    for (const jolt of jolts(seconds, (t) => ((2 * Math.PI * far) / seconds ** 2) * Math.sin((2 * Math.PI * t) / seconds))) {
+      if (jolt) table.jolt(jolt);
+      table.go(1 / 60, { x: 0, z: 0 });
+      [left, right] = [Math.min(left, at() - from), Math.max(right, at() - from)];
+    }
     for (let i = 0; i < 900 && !table.still(); i++) table.go(1 / 60, { x: 0, z: 0 });
     assert.ok(table.still());
-    return table.dice[0]!.motion().position[0] - from;
+    return Math.max(-left, right);
   };
-  assert.ok(swing(0.4, 0.7).some((c) => c?.fast), 'a swing gets lying dice going');
-  assert.ok(swing(0.4, 0.7).every((c) => !c || c.x > 0), 'and only that way');
-  assert.ok(swing(0.15, 0.6).every((c) => !c?.fast), 'a small move does not');
-  const [small, usual, hard] = [gets(0.15, 0.6), gets(0.4, 0.7), gets(0.5, 0.5)];
-  assert.ok(small < 0.1 && usual > 2 && hard > usual * 2, `${small}, ${usual}, ${hard}`);
-  const walk = makeSwingSpotter();
-  // (It starts gently, as people do.)
-  for (let i = 0; i < 600; i++) assert.ok(!walk.moved({ x: 5 * Math.min(1, i / 60) * Math.sin((i / 60) * 4 * Math.PI), z: 0 }, (i * 1000) / 60)?.fast, 'walking');
+  const early = jolts(0.7, (t) => 5 * Math.sin((t * 2 * Math.PI) / 0.7)).map((j) => Math.sign(Math.round((j?.x ?? 0) * 1000)));
+  assert.deepEqual([early[10], early[32]], [-1, 1], 'against the start, and along with it when it stops');
+  const [small, usual, hard] = [swing(0.05, 0.6), swing(0.3, 0.7), swing(0.5, 0.5)];
+  assert.ok(small < 0.1 && usual > 1 && hard > usual * 1.5, `${small}, ${usual}, ${hard}`);
 });
 
-test('a shake throws lying dice up and off the way of the phone, and is fair, also when they only lay there', () => {
+test('only a real movement gets dice going whose numbers are shown', () => {
+  /** Whether it does. */
+  const goes = (seconds: number, push: (t: number) => number) => jolts(seconds, push).some((j) => j?.fast);
+  assert.ok(goes(0.7, (t) => 5 * Math.sin((t * 2 * Math.PI) / 0.7)), 'a swing of the arm');
+  assert.ok(goes(0.2, (t) => (t < 0.08 ? 12 : -12)), 'a jerk');
+  assert.ok(!goes(0.6, (t) => 2.6 * Math.sin((t * 2 * Math.PI) / 0.6)), 'a small move');
+  assert.ok(!goes(10, (t) => 5 * Math.min(1, t) * Math.sin(t * 4 * Math.PI)), 'walking (it starts gently, as people do)');
+  assert.ok(jolts(2, (t) => 0.8 * Math.sin(t * 40)).every((j) => !j), 'a trembling hand does nothing at all');
+});
+
+test('quick jerks make dice at the low edge jump each time, harder ones further, and they stay under the glass', () => {
+  const lean = { x: -0.8, z: 0 };
+  /** How far a D6 gets away from the low edge with each of four jerks of the wrist this hard. */
+  const jumps = (hard: number) => {
+    const table = makeTumble([{ type: 'd6', motion: rollDie('d6', 20, seeded(8), 6).motion(9), rests: true }], PHONE, lean, seeded(8));
+    for (let i = 0; i < 90; i++) table.go(1 / 60, lean);
+    const from = table.dice[0]!.motion().position[0];
+    const far = [0, 0, 0, 0];
+    jolts(1.8, (t) => (t % 0.45 < 0.07 ? hard : t % 0.45 < 0.14 ? -hard : 0)).forEach((jolt, i) => {
+      if (jolt) table.jolt(jolt);
+      table.go(1 / 60, lean);
+      const [x, y] = table.dice[0]!.motion().position;
+      far[Math.floor(i / 27)] = Math.max(far[Math.floor(i / 27)]!, x - from);
+      assert.ok(y < 5, 'under the glass');
+    });
+    return far;
+  };
+  const [soft, hard] = [jumps(7), jumps(20)];
+  assert.ok(soft.every((far) => far > 0.5) && hard.every((far, i) => far > soft[i]!), `${soft} and ${hard}`);
+});
+
+test('when the wrist turns, only dice on the side that came up skip', () => {
+  const lying = [-3, 3].map((x) => ({ type: 'd6' as const, motion: { ...rollDie('d6', 20, seeded(8), 6).motion(9), position: [x, shapeOf('d6').rest, 0] as Vec3 }, rests: true }));
+  const table = makeTumble(lying, PHONE, { x: 0, z: 0 }, seeded(8));
+  table.jolt({ x: 0, z: 0, turn: { x: -0.4, z: 0 } });
+  for (let i = 0; i < 6; i++) table.go(1 / 60, { x: 0, z: 0 });
+  assert.ok(table.dice[0]!.motion().position[1] > 1 && table.dice[1]!.rests());
+});
+
+test('a shake throws lying dice up, and is fair, also when they only lay there', () => {
   const random = seeded(51);
   for (const [type, many] of ALL) {
     const lies = rollDie(type, 16, random, 1).motion(9);
     const counts = new Array<number>(many + 1).fill(0);
-    let went = 0;
     let high = 0;
-    for (let i = 0; i < many * 40; i++) {
+    for (let i = 0; i < many * 60; i++) {
       const table = makeTumble([{ type, motion: { ...lies, position: [0, lies.position[1], 0] }, rests: true, fair: false }], PHONE, { x: 0, z: 0 }, random);
       const die = table.dice[0]!;
-      table.shake({ x: 0.5, z: 0 }, 0.4);
+      table.shake(0.4);
       for (let t = 0; t < 1200 && !table.still(); t++) {
         table.go(1 / 60, { x: 0, z: 0 });
         high = Math.max(high, die.motion().position[1]);
-        if (t === 15) went += die.motion().position[0];
       }
       assert.ok(table.still() && table.fair());
       counts[die.number()]!++;
     }
-    assert.ok(went > many * 40 * 0.8 && high > 1.5, `${type} flies that way: ${went / many / 40}, ${high} high`);
+    assert.ok(high > 1.5, `${type} gets ${high} high`);
     assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
   }
 });
 
-test('a flick is a quick jerk or turn of the wrist, and its way back is not another one', () => {
-  /** The flicks in one second, when the phone leans and moves along x like this. */
-  const flicks = (lean: (t: number) => number, jerk: (t: number) => number = () => 0) => {
+test('a flick is a quick turn of the wrist, and its way back is not another one', () => {
+  /** The flicks in one second, when the phone leans along x like this. */
+  const flicks = (lean: (t: number) => number) => {
     const spot = makeFlickSpotter();
     const out: number[] = [];
-    for (let i = 0; i < 60; i++) for (const way of [spot.leaned({ x: lean(i / 60), z: 0 }, (i * 1000) / 60), spot.jerked({ x: jerk(i / 60), z: 0 }, (i * 1000) / 60)]) if (way) out.push(Math.sign(way.x));
+    for (let i = 0; i < 60; i++) { const way = spot({ x: lean(i / 60), z: 0 }, (i * 1000) / 60); if (way) out.push(Math.sign(way.x)); }
     return out;
   };
   /** A wrist that turns to the right and back in a quarter of a second. */
   const wrist = (t: number) => (t > 0.2 && t < 0.45 ? 0.45 * Math.sin(((t - 0.2) / 0.25) * Math.PI) : 0);
   assert.deepEqual(flicks(wrist), [1]);
   assert.deepEqual(flicks((t) => -wrist(t)), [-1]);
-  assert.deepEqual(flicks(() => 0, (t) => (t > 0.2 && t < 0.3 ? 11 : t > 0.3 && t < 0.4 ? -11 : 0)), [1], 'a jerk to the right');
   assert.deepEqual(flicks((t) => Math.min(0.5, t)), [], 'a calm tilt');
   assert.deepEqual(flicks((t) => Math.max(0, 0.7 - t * 4)), [], 'quickly back to level');
-  assert.deepEqual(flicks(() => 0, (t) => 5 * Math.sin(t * 12)), [], 'walking');
 });
 
 test('the lean follows the phone, also when the page is turned on it, and only a real tilt counts', () => {
