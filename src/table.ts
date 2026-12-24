@@ -39,6 +39,8 @@ const SWING = 90;
 const ZOOM = 750;
 const BACK = 400; // going back to the table is quicker: a thrown die may hit them there
 const CLOSE = 0.74;
+/** How long it takes to go over to the wide lens for dice on the glass (milliseconds; the blur in styles.css takes as long). */
+const WIDENS = 900;
 /** After a press on Roll the dice don't follow the phone for so long (milliseconds): they are still flying in, or the phone was shaken to roll. */
 const FLYING = 1200;
 /** Somebody who goes on shaking with gravity on throws the dice up again after so long (milliseconds). */
@@ -181,6 +183,7 @@ export function makeTable(el: HTMLElement): Table {
   let landedAt = -TOO_SOON; // when the last roll was finished
   let picked = -1; // which of the chosen dice the next look is for (-1: all of them)
   let frame = 0;
+  const lens = { is: 0, last: 0 }; // how far it is on its way to the wide lens (0 to 1), and since when
   /** Says something on the card for a while (set by the card that is there). */
   let warn: (text: string, time: number) => void = () => {};
   let ground: SceneryId = 'default';
@@ -396,12 +399,24 @@ export function makeTable(el: HTMLElement): Table {
     return { type: h.type, position: p, rotation: h.rotation, design: h.design, spot: MIDDLE, won: 0, light: 0, solid: 1, close: 0 };
   }
 
+  /** Goes over to the wide lens for dice on the glass, or back, as slowly as the scenery gets blurred. True while it's on its way. */
+  function widen(to: boolean, now: number): boolean {
+    const goal = to && !lessMotion() ? 1 : 0;
+    const step = Math.min(50, now - lens.last) / WIDENS; // (after a pause the last picture is old)
+    lens.last = now;
+    lens.is = goal > lens.is ? Math.min(goal, lens.is + step) : Math.max(goal, lens.is - step);
+    ready?.widen(lens.is ** 2 * (3 - 2 * lens.is));
+    return lens.is !== goal;
+  }
+
   /** Draws all dice as they are at this moment; true while something still moves. */
   function drawNow(): boolean {
     const now = performance.now();
     if (live) follow(live, now);
     let moving = Boolean(live);
-    document.body.classList.toggle('on-glass', moving && tilt.over()); // (styles.css shows then that the dice lie on the glass)
+    const onGlass = moving && tilt.over();
+    document.body.classList.toggle('on-glass', onGlass); // (styles.css shows then that the dice lie on the glass)
+    if (widen(onGlass, now)) moving = true;
     const shots: DieShot[] = [];
     const t = thrown;
     if (t) {
