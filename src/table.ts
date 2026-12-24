@@ -5,7 +5,8 @@
 // (The throw itself is in physics.ts, the dice to choose in diceset.ts, the picture and the looks in
 // draw.ts, the sound in sound.ts, the recent rolls in history.ts, rolls saved under a name in saved.ts, hiding the controls in hide.ts, shaking a phone in shake.ts,
 // dice that follow a tilted phone in tumble.ts and tilt.ts, lighter graphics for slower devices in smooth.ts, the limit on the number of dice in limit.ts.)
-import { blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Impact, type Roll, type Vec3 } from './physics.js';
+import { addScaled, blend, dot, mulQuat, rollDice, rollDie, rollFromHand, shapeOf, showSide, turnTo, unit, unitQuat, type DieType, type Motion, type Quat, type Impact, type Roll, type Vec3 } from './physics.js';
+import { moveApart } from './apart.js';
 import { backToLimit, canHaveAdvantage, DICE_TYPES, MOST_BONUS, MOST_DICE, MOST_EVER, MOST_LISTED, momentOf, moveLooks, readBonus, readEdge, readLooks, readSet, resultText, rollText, score, sideText, signed, thrownSet, type Choice, type Edge, type SavedRoll } from './diceset.js';
 import { DESIGNS, designById, makeDieView, PICTURE_UP, TO_CAMERA, type DieDesign, type DieShot, type DieView, type Spot } from './draw.js';
 import { makeHelp } from './help.js';
@@ -44,6 +45,8 @@ const WIDENS = 900;
 /** How near the glass a die that jumps up has to come for the blur (0 to 1), and how softly it starts to grow (1 would be with a jerk). */
 const REACHED = 0.25;
 const SOFT = 1.5;
+/** How quickly dice that made room for each other near the glass glide back (the higher, the quicker). */
+const GLIDE = 8;
 /** What to do with Overhead, for so long after it's switched on (milliseconds). */
 const OVERHEAD = 'Hold your phone above your face and look up';
 const TIP = 6000;
@@ -87,7 +90,7 @@ export interface Table {
 }
 
 /** One die on the table: its roll, when it started, (once it lies still) what you grab it by, whether its number stays lit (it lay there already when another die hit it), whether it doesn't count (the lower D20 with advantage, the higher one with disadvantage), its look, its place among the chosen dice (-1: it isn't chosen any more, it only still lies there), whether its number was on a card already, and whether it glows (a D20 that just came up 20). */
-interface Die { type: DieType; design: DieDesign; place: number; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean; told?: boolean; glows?: boolean }
+interface Die { type: DieType; design: DieDesign; place: number; roll: Roll; from: number; start: number; grip: HTMLElement | null; lit?: boolean; close?: Pose; out?: boolean; told?: boolean; glows?: boolean; /** How far it's drawn from where it would be, and how near the glass it was then (see apart.ts). */ moved?: { by: Vec3; part: number } }
 /** How a die is held up close to show its number. */
 interface Pose { position: Vec3; rotation: Quat; spot: Spot }
 /** The dice on the table: whether all of them have stopped, whether they were rolled (not when they were only laid there), their card, how close they are, the dice in the order the card names them, and (until the result is there) the name of the saved roll it is. */
@@ -416,9 +419,28 @@ export function makeTable(el: HTMLElement): Table {
     return lens.is !== goal;
   }
 
+  /** Moves dice that jump up to the glass apart in the picture, because they're drawn bigger than they are (see apart.ts). `from`: where they really are; `seconds`: since the last picture. */
+  function giveRoom(jumps: { die: Die; shot: DieShot; from: Vec3; part: number }[], seconds: number) {
+    if (!ready || !jumps.some((j) => j.part)) {
+      for (const { die } of jumps) delete die.moved;
+      return;
+    }
+    const fade = Math.exp(-seconds * GLIDE);
+    const places = moveApart(jumps.map(({ die: { type, moved }, shot, from, part }) => ({
+      from, at: shot.position, reach: shapeOf(type).reach, part,
+      // (Less and less of the last time, so they come back to where they really are, and on the table they're there.)
+      ...(moved?.part ? { moved: addScaled([0, 0, 0], moved.by, Math.min(fade, part / moved.part)) } : {}),
+    })), ready.keep);
+    jumps.forEach((j, i) => {
+      j.die.moved = { by: addScaled(places[i]!, j.shot.position, -1), part: j.part };
+      j.shot.position = places[i]!;
+    });
+  }
+
   /** Draws all dice as they are at this moment; true while something still moves. */
   function drawNow(): boolean {
     const now = performance.now();
+    const passed = live ? (now - live.last) / 1000 : 0;
     if (live) follow(live, now);
     let moving = Boolean(live);
     const lying = moving && tilt.over();
@@ -429,6 +451,7 @@ export function makeTable(el: HTMLElement): Table {
     if (lying || reached) document.body.classList.toggle('jumps', !lying);
     if (widen(lying, now)) moving = true;
     const shots: DieShot[] = [];
+    const jumps: Parameters<typeof giveRoom>[0] = [];
     const t = thrown;
     if (t) {
       if (!t.landed && !hand && (!live || (live.still && now - live.still > CALM)) && t.dice.every((d) => over(d, now) >= 0)) land(t);
@@ -447,9 +470,12 @@ export function makeTable(el: HTMLElement): Table {
         // One that doesn't count goes dark and pale while it comes close.
         const gone = d.out ? m : 0;
         const near = (live?.dice.get(d)?.near() ?? 0) ** SOFT;
-        shots.push({ type: d.type, position: near && ready ? ready.lift(position, near) : position, rotation, design: d.design, spot, won: d.roll.number, near: lessMotion() ? 0 : near, light: Math.max(light, live ? m : 0) * (1 - gone), solid: 1 - 0.65 * gone, close: m });
+        const shot: DieShot = { type: d.type, position: near && ready ? ready.lift(position, near) : position, rotation, design: d.design, spot, won: d.roll.number, near: lessMotion() ? 0 : near, light: Math.max(light, live ? m : 0) * (1 - gone), solid: 1 - 0.65 * gone, close: m };
+        shots.push(shot);
+        if (live) jumps.push({ die: d, shot, from: position, part: near });
       }
     }
+    giveRoom(jumps, passed);
     if (hand && ready) { shots.push(carry(hand, now)); singe(hand, hand.position, now); moving = true; }
     // (Dice further from the camera first, so a nearer one covers them.)
     shots.sort((a, b) => dot(a.position, TO_CAMERA) - dot(b.position, TO_CAMERA));
