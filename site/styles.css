@@ -47,10 +47,10 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .room:has(picture:not(.gone)) ~ #table .dice-hint { border-radius: 24px; background: rgba(12, 14, 26, .7); }
 @media (prefers-reduced-motion: reduce) { .room picture { transition: none; animation: none; } }
 
-/* With the "Realistic" switch the dice can lie on the glass of the screen. Then the scenery is far behind them: it gets blurred and
-   darker, as a camera sees it when it looks at something close. And two streaks of light lie on the glass itself, over the dice. */
+/* With the "Realistic" switch the dice can lie on the glass of the screen. Then the scenery is far behind them: it gets blurred,
+   as a camera sees it when it looks at something close. And two streaks of light lie on the glass itself, over the dice. */
 .room { transition: filter .4s, transform .4s; }
-.on-glass .room { filter: blur(calc(5 * var(--px))) brightness(.55); transform: scale(1.05); } /* (a bit bigger, or the blur would fade out at the edges) */
+.on-glass .room { filter: blur(calc(5 * var(--px))); transform: scale(1.05); } /* (a bit bigger, or the blur would fade out at the edges) */
 .on-glass .room::after { animation-play-state: paused; } /* (a blur that has to follow the firelight is work for each picture) */
 #table::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .4s;
   background: linear-gradient(118deg, transparent 12%, rgba(255, 255, 255, .13) 12.4%, rgba(255, 255, 255, .05) 27%, transparent 27.4%, transparent 31%, rgba(255, 255, 255, .09) 31.4%, rgba(255, 255, 255, .04) 36%, transparent 36.4%); }
