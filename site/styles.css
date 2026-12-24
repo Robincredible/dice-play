@@ -137,8 +137,12 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-extra > div button { width: calc(30 * var(--px)); font-size: calc(17 * var(--px)); line-height: 1; }
 .dice-choose .dice-switch { padding: 0 calc(10 * var(--px)); border-radius: calc(14 * var(--px)); background: rgba(255, 255, 255, .09); }
 .dice-choose .dice-switch[aria-pressed="true"] { background: #fff; color: #14101c; }
+/* A result that only just came up can be moved around with the phone: until this bar has run out (as long as SHOWN in table.ts). */
+.dice-choose .dice-switch.waits { position: relative; overflow: hidden; }
+.dice-switch.waits::after { content: ""; position: absolute; inset: auto 0 0; height: calc(3 * var(--px)); background: #e50914; transform-origin: left; animation: runs-out 10s linear forwards; }
+@keyframes runs-out { to { transform: scaleX(0); } }
 .dice-extra .dice-edge button { width: auto; font-size: inherit; line-height: inherit; background: none; }
-/* (Shake and gravity stay side by side, also when they don't fit beside the rest.) */
+/* (Shake, Gravity and Realistic stay side by side, also when they don't fit beside the rest.) */
 .dice-extra > .dice-move { gap: calc(6 * var(--px)); background: none; }
 .dice-extra .dice-move button { width: auto; font-size: inherit; line-height: inherit; }
 .dice-extra button:disabled, .dice-extra [aria-disabled="true"] { opacity: .45; cursor: default; }

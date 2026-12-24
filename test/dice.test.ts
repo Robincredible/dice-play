@@ -2,12 +2,12 @@
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
+import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, turnTo, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
 import { backToLimit, momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_EVER, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, makeJar, tipped } from '../src/tilt.ts';
-import { makeTumble } from '../src/tumble.ts';
+import { makeTumble, type Glass } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
 import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
@@ -354,6 +354,50 @@ test('when the wrist turns, only dice on the side that came up skip', () => {
   table.jolt({ x: 0, z: 0, turn: { x: -0.4, z: 0 } });
   for (let i = 0; i < 6; i++) table.go(1 / 60, { x: 0, z: 0 });
   assert.ok(table.dice[0]!.motion().position[1] > 1 && table.dice[1]!.rests());
+});
+
+test('with the phone over the face, dice fall onto the glass, lie flat on it, show the number seen through it, and are fair', () => {
+  const random = seeded(61);
+  // The glass straight in front of a camera that looks down by 60 degrees, as draw.ts makes it.
+  const toCamera: Vec3 = [0, Math.sin(Math.PI / 3), 0.5];
+  const near = 13;
+  const glass: Glass = {
+    at: [0, near * toCamera[1], near * toCamera[2]],
+    turn: turnTo([0, 1, 0], [0, -toCamera[1], -toCamera[2]], [1, 0, 0]),
+    walls: [[1, 0, 2.6], [-1, 0, 2.6], [0, 1, 6], [0, -1, 6]].map(([nx, nz, far]) => ({ nx: nx!, nz: nz!, far: far!, slope: 0.12 })),
+  };
+  /** How much a direction points to the viewer. */
+  const toViewer = (v: Vec3) => v[0] * toCamera[0] + v[1] * toCamera[1] + v[2] * toCamera[2];
+  for (const [type, many] of ALL) for (const upClose of [true, false]) {
+    if (!upClose && type !== 'd6') continue;
+    const shape = shapeOf(type);
+    const counts = new Array<number>(many + 1).fill(0);
+    for (let i = 0; i < many * 40; i++) {
+      const motion: Motion = upClose ? { position: [0, 26, 15], velocity: [0, 0, 0], spin: [0, 0, 0], rotation: [0, 0, 0, 1] } : rollDie(type, 16, random).motion(9);
+      const table = makeTumble([{ type, motion, rests: true, ...(upClose ? { onto: [0, 8, 4] as Vec3 } : {}) }], PHONE, { x: 0, z: 0 }, random, glass, upClose);
+      const die = table.dice[0]!;
+      table.go(1 / 60, { x: 0, z: 0 }, true);
+      for (let t = 0; t < 1200 && !table.still(); t++) table.go(1 / 60, { x: 0.1, z: 0 }, true);
+      const { position, rotation } = die.motion();
+      assert.ok(table.still() && Math.abs(near - toViewer(position) - shape.rest) < 0.01, `${type} lies on the glass`);
+      const side = shape.sides.find((f) => f.number === die.number())!;
+      assert.ok(toViewer(rotate(rotation, side.normal)) * (type === 'd4' ? -1 : 1) > 0.999, `${type} shows its number`);
+      counts[die.number()]!++;
+    }
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('turning the phone back lets dice fall from the glass onto the table again', () => {
+  const at: Vec3 = [0, 11, 6.5];
+  const glass: Glass = { at, turn: turnTo([0, 1, 0], [0, -Math.sin(Math.PI / 3), -0.5], [1, 0, 0]), walls: PHONE };
+  const table = makeTumble([{ type: 'd8', motion: rollDie('d8', 16, seeded(5)).motion(9), rests: true }], PHONE, { x: 0, z: 0 }, seeded(5), glass);
+  for (let i = 0; i < 240; i++) table.go(1 / 60, { x: 0, z: 0 }, true);
+  const before = table.dice[0]!.motion().position;
+  table.go(1 / 240, { x: 0, z: 0 }, false);
+  assert.ok(before[1] > 5 && Math.hypot(...before.map((v, i) => v - table.dice[0]!.motion().position[i]!)) < 0.05, 'without a jump');
+  for (let i = 0; i < 900 && !table.still(); i++) table.go(1 / 60, { x: 0, z: 0 }, false);
+  assert.ok(table.still() && Math.abs(table.dice[0]!.motion().position[1] - shapeOf('d8').rest) < 0.01);
 });
 
 test('a shake throws lying dice up, and is fair, also when they only lay there', () => {

@@ -318,7 +318,7 @@ const LOOK = 8; // in a heap, which dice are near each other is looked up again 
 const NEAR = 5; // and this near counts: no two dice get from further apart to touching in that time
 
 /** An edge of the table, seen from above: the die's middle stays where x·nx + z·nz is at most `far`. */
-export interface Wall { nx: number; nz: number; far: number }
+export interface Wall { nx: number; nz: number; far: number; /** How much further out it stands for each step up (only for dice in tumble.ts). */ slope?: number }
 
 /** A random rotation where every way up is equally likely, which is what makes the die fair. */
 export function randomRotation(random: () => number): Quat {
