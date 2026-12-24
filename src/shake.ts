@@ -7,7 +7,9 @@ import { makeSensorSwitch, type SensorSwitch } from './sensor.ts';
 const HARD = 8;
 const SWINGS = 3;
 const WITHIN = 1100;
-const REST = 1200;
+export const REST = 1200;
+/** A swing this hard is as hard as it gets. */
+const HARDEST = 25;
 
 /** Where the choice is kept in this browser. */
 const SHAKE_KEY = 'polydice-goblin.shake';
@@ -16,8 +18,9 @@ const SHAKE_KEY = 'polydice-goblin.shake';
  * Makes a function that hears every movement (without gravity) with its time in milliseconds, and says
  * true at the moment it has become a shake: a few hard swings shortly after each other, each one
  * against the one before. A single bump, or a phone that is picked up, isn't one.
+ * `rest` says how long it's quiet after one.
  */
-export function makeShakeSpotter(): (x: number, y: number, z: number, now: number) => boolean {
+export function makeShakeSpotter(rest: () => number = () => REST): (x: number, y: number, z: number, now: number) => boolean {
   let last: [number, number, number] | null = null;
   let swings: number[] = []; // when each swing started
   let quietUntil = -Infinity;
@@ -28,14 +31,14 @@ export function makeShakeSpotter(): (x: number, y: number, z: number, now: numbe
     last = [x, y, z];
     swings = swings.filter((t) => now - t <= WITHIN);
     if (swings.length < SWINGS) return false;
-    [last, swings, quietUntil] = [null, [], now + REST];
+    [last, swings, quietUntil] = [null, [], now + rest()];
     return true;
   };
 }
 
-/** Makes the switch for shaking. `shaken` runs at every shake. */
-export function makeShake(shaken: () => void): SensorSwitch {
-  const spot = makeShakeSpotter();
+/** Makes the switch for shaking. `shaken` runs at every shake, and hears how hard it was (up to 1). `rest` says how long it's quiet after one (milliseconds). */
+export function makeShake(shaken: (hard: number) => void, rest: () => number = () => REST): SensorSwitch {
+  const spot = makeShakeSpotter(rest);
   let pull: [number, number, number] | null = null; // gravity, for a device that can't leave it out itself
 
   /** Hears one movement of the device. */
@@ -49,7 +52,7 @@ export function makeShake(shaken: () => void): SensorSwitch {
       pull = [was[0] + (all.x - was[0]) * 0.1, was[1] + (all.y - was[1]) * 0.1, was[2] + (all.z - was[2]) * 0.1];
       [x, y, z] = [all.x - pull[0], all.y - pull[1], all.z - pull[2]];
     }
-    if (spot(x, y, z, performance.now())) shaken();
+    if (spot(x, y, z, performance.now())) shaken(Math.min(1, Math.hypot(x, y, z) / HARDEST));
   }
 
   return makeSensorSwitch(SHAKE_KEY, { devicemotion: moved });

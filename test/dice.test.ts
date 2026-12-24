@@ -6,7 +6,7 @@ import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide,
 import { backToLimit, momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_EVER, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
-import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
+import { leanOf, makeFlickSpotter, makeSwingSpotter, tipped } from '../src/tilt.ts';
 import { makeTumble } from '../src/tumble.ts';
 import { fellBehind, lighter, LIGHTEST, readLevels } from '../src/smooth.ts';
 import { density, growth } from '../src/pixels.ts';
@@ -283,6 +283,56 @@ test('a flick makes laid dice fair', () => {
       while (!table.still()) table.go(1 / 60, { x: 0, z: 0 });
       counts[table.dice[0]!.number()]!++;
     }
+    assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
+  }
+});
+
+test('a swing of the arm carries dice along, further when it is faster, and walking or a gentle move does not', () => {
+  /** Swings the phone this far to the right (metres) in so many seconds, and gives what the dice keep of its speed at each of 60 moments a second. */
+  const swing = (far: number, seconds: number) => {
+    const spot = makeSwingSpotter();
+    return Array.from({ length: 60 }, (_, i) => spot.moved({ x: i / 60 < seconds ? ((2 * Math.PI * far) / seconds ** 2) * Math.sin((2 * Math.PI * i) / 60 / seconds) : 0, z: 0 }, (i * 1000) / 60));
+  };
+  /** How far a D20 gets to the right after such a swing. */
+  const gets = (far: number, seconds: number) => {
+    const wide = PHONE.map((w) => ({ ...w, far: 40 }));
+    const table = makeTumble([{ type: 'd20', motion: rollDie('d20', 16, seeded(6), 20).motion(9), rests: true }], wide, { x: 0, z: 0 }, seeded(6));
+    const from = table.dice[0]!.motion().position[0];
+    for (const c of swing(far, seconds)) { if (c) table.swing(c); table.go(1 / 60, { x: 0, z: 0 }); }
+    for (let i = 0; i < 900 && !table.still(); i++) table.go(1 / 60, { x: 0, z: 0 });
+    assert.ok(table.still());
+    return table.dice[0]!.motion().position[0] - from;
+  };
+  assert.ok(swing(0.4, 0.7).some((c) => c?.fast), 'a swing gets lying dice going');
+  assert.ok(swing(0.4, 0.7).every((c) => !c || c.x > 0), 'and only that way');
+  assert.ok(swing(0.15, 0.6).every((c) => !c?.fast), 'a small move does not');
+  const [small, usual, hard] = [gets(0.15, 0.6), gets(0.4, 0.7), gets(0.5, 0.5)];
+  assert.ok(small < 0.1 && usual > 2 && hard > usual * 2, `${small}, ${usual}, ${hard}`);
+  const walk = makeSwingSpotter();
+  // (It starts gently, as people do.)
+  for (let i = 0; i < 600; i++) assert.ok(!walk.moved({ x: 5 * Math.min(1, i / 60) * Math.sin((i / 60) * 4 * Math.PI), z: 0 }, (i * 1000) / 60)?.fast, 'walking');
+});
+
+test('a shake throws lying dice up and off the way of the phone, and is fair, also when they only lay there', () => {
+  const random = seeded(51);
+  for (const [type, many] of ALL) {
+    const lies = rollDie(type, 16, random, 1).motion(9);
+    const counts = new Array<number>(many + 1).fill(0);
+    let went = 0;
+    let high = 0;
+    for (let i = 0; i < many * 40; i++) {
+      const table = makeTumble([{ type, motion: { ...lies, position: [0, lies.position[1], 0] }, rests: true, fair: false }], PHONE, { x: 0, z: 0 }, random);
+      const die = table.dice[0]!;
+      table.shake({ x: 0.5, z: 0 }, 0.4);
+      for (let t = 0; t < 1200 && !table.still(); t++) {
+        table.go(1 / 60, { x: 0, z: 0 });
+        high = Math.max(high, die.motion().position[1]);
+        if (t === 15) went += die.motion().position[0];
+      }
+      assert.ok(table.still() && table.fair());
+      counts[die.number()]!++;
+    }
+    assert.ok(went > many * 40 * 0.8 && high > 1.5, `${type} flies that way: ${went / many / 40}, ${high} high`);
     assert.ok(uneven(counts) < LIMIT[many]!, `${type}: ${counts.slice(1).join(' ')}`);
   }
 });

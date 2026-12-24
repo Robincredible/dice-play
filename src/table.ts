@@ -14,7 +14,7 @@ import { eachDie, makeHistory } from './history.js';
 import { growth } from './pixels.js';
 import { makeLimit } from './limit.js';
 import { makeSaved } from './saved.js';
-import { makeShake } from './shake.js';
+import { makeShake, REST } from './shake.js';
 import { makeSmooth } from './smooth.js';
 import { knockOf, type SceneryId } from './scenery.js';
 import { makeDiceSound } from './sound.js';
@@ -41,6 +41,8 @@ const BACK = 400; // going back to the table is quicker: a thrown die may hit th
 const CLOSE = 0.74;
 /** After a press on Roll the dice don't follow the phone for so long (milliseconds): they are still flying in, or the phone was shaken to roll. */
 const FLYING = 1200;
+/** Somebody who goes on shaking with gravity on throws the dice up again after so long (milliseconds). */
+const SHAKE_ON = 450;
 /** Right after a roll, a tap on a die does nothing for so long (milliseconds): it may be meant for the die that still rolled, and would throw the result away. */
 const TOO_SOON = 500;
 /** Rolling dice can be hurried from so long after the start (milliseconds), so a double tap on Roll doesn't take the roll away. */
@@ -126,8 +128,8 @@ export function makeTable(el: HTMLElement): Table {
   /** The look of each die that will be thrown, in the same order. */
   const myLooks = () => readLooks(localStorage.getItem(LOOKS_KEY), myThrow(), DESIGNS.map((d) => d.id), myDesign().id);
   const sound = makeDiceSound();
-  const shake = makeShake(() => roll());
-  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); }, loosen);
+  const shake = makeShake((hard) => { if (!tilt.on() || !shakeUp(hard)) roll(); }, () => (live ? SHAKE_ON : REST));
+  const tilt = makeTilt(() => { if (tilt.tipped()) loosen(); }, loosen, (carry) => { if (carry.fast) loosen(); live?.tumble.swing(carry); });
   // The upper left corner: the recent rolls and the saved ones.
   const corner = document.createElement('div');
   corner.className = 'dice-corner';
@@ -868,6 +870,16 @@ export function makeTable(el: HTMLElement): Table {
       live!.dice.set(d, die);
     });
     animate();
+  }
+
+  /** The phone was shaken with gravity on: throws the dice that are there up from the table, the way the phone is moved, instead of new ones from outside. Says whether there were any to throw. */
+  function shakeUp(hard: number): boolean {
+    loosen();
+    if (!live || hand) return Boolean(live);
+    const { x, z } = tilt.moving();
+    const k = 1 / Math.max(20, Math.hypot(x, z));
+    live.tumble.shake({ x: x * k, z: z * k }, hard);
+    return true;
   }
 
   /**

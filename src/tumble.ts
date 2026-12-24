@@ -2,8 +2,9 @@
 // will be moved. So this takes the same small steps as physics.ts, but just enough of them for the next picture,
 // with gravity pulling to whichever side is the lowest at that moment. No browser code in here, so the tests can run it.
 //
-// Nothing but gravity, the table, its edges and the other dice moves them. On a slight tilt a die that lies flat only slides
-// down a little, on its side. It tips over when gravity points past the edge it lies on, like a real one: a round D20
+// When the phone is swung, the dice keep the speed it had, and a flick or a shake throws them. Otherwise nothing but
+// gravity, the table, its edges and the other dice moves them. On a slight tilt a die that lies flat only slides down a
+// little, on its side. It tips over when gravity points past the edge it lies on, like a real one: a round D20
 // long before a D6, and a D4 last.
 //
 // It stays fair because the tilt comes after chance: a die that was held up close falls down turning at random, so that every
@@ -50,6 +51,20 @@ const FLICK = 6;
 const HARDER = 7;
 /** How fast a flick throws a die up that was only laid down. */
 const TOSS = 9;
+/** A swing of the arm: how much speed dice get for every metre per second the phone loses, and the fastest it can make them. */
+const SWING = 16;
+const FASTEST = 20;
+/** For so long after each push of a swing (seconds) the table hardly holds the dice, so they slide on instead of stopping at once. */
+const SLIDE = 0.25;
+const SLIPPERY = 0.12;
+/** And for so long after that it holds them firmly, so fast ones trip and tumble. */
+const HOLDS = 0.5;
+/** A shake throws dice up this fast, and a hard one this much faster. Each goes a bit its own way, by at most this part. */
+const UP = 9;
+const HIGHER = 5;
+const APART = 0.4;
+/** A flick that comes so soon after a shake (seconds) is a part of it. */
+const SAME = 0.2;
 /** A die makes at most one sound in this time (seconds): dice that are pressed against each other would rattle like a machine. */
 const RATTLE = 0.06;
 /** The most time one picture can catch up (seconds); after a longer pause the dice just go on from where they were. */
@@ -89,6 +104,10 @@ export interface Tumble {
   go(seconds: number, lean: Lean): Impact[];
   /** The phone was flicked: sends all dice off that way (its length, up to 1, says how hard). Ones that still fall go once they have landed. */
   flick(way: Lean): void;
+  /** The phone was swung and slows down now: the dice keep this much of its speed (metres per second). */
+  swing(speed: Lean): void;
+  /** The phone was shaken: throws all dice up and off that way (its length, up to 1, says how hard sideways, and `hard` how high). Every one becomes a new roll. */
+  shake(way: Lean, hard: number): void;
   /** Whether all dice lie still, and none is about to get going. */
   still(): boolean;
   /** Whether chance decided every number: not for dice that were laid down with a number and only slid or tipped from there. */
@@ -123,6 +142,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   let held = lean; // how the table leaned at its last real change
   let quiet = 0; // for how long no die has got any further down since then
   let since = 0; // and how long ago that change was
+  let slide = -HOLDS; // for how much longer the dice slide on after a swing
 
   /** Gives a die in the air just the spin with which it's turned some way or other after so many seconds, every way as likely. That makes its number fair, and looks like any toss. */
   function turnAtRandom(l: Loose, seconds: number) {
@@ -147,14 +167,13 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   /** Whether a die has somewhere to go: the table leans, and nothing has held it up for long. */
   const goes = (l: Loose) => l.time < PATIENCE && quiet < ENOUGH && Math.hypot(...wayFor(l.body)) > FLAT;
 
-  /** Sends a die off, this fast and rolling: after a flick, or when it's cocked. */
-  function push(l: Loose, x: number, z: number, go: number) {
+  /** Sends a die off, this fast and rolling: after a flick or a shake, or when it's cocked. */
+  function push(l: Loose, x: number, z: number, go: number, up = 3.5 + random() * 2) {
     const b = l.body;
     const long = Math.hypot(x, z) || 1;
     const [vx, vz] = [(x / long) * go, (z / long) * go];
     /** The random part of its spin. */
     const twist = () => (random() - 0.5) * 4;
-    const up = 3.5 + random() * 2;
     b.rests = false;
     b.still = 0;
     b.vel = [vx, up, vz];
@@ -173,6 +192,30 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
 
   /** Sends a die off after a flick. */
   const flick = (l: Loose, { x, z }: Lean) => push(l, x, z, FLICK + HARDER * Math.min(1, Math.hypot(x, z)));
+
+  /** Throws a die up and off after a shake. It really flies, so it can hit others, and it turns in the air just so that it comes down some way or other, whatever it showed before. */
+  function shake(l: Loose, { x, z }: Lean, hard: number) {
+    /** How much it goes its own way. */
+    const own = () => (random() - 0.5) * 2 * APART;
+    const [sx, sz] = [x + own(), z + own()];
+    const up = (UP + HIGHER * hard) * (0.85 + random() * 0.3);
+    l.fair = true;
+    push(l, sx, sz, (FLICK + HARDER) * Math.min(1, Math.hypot(sx, sz)), up);
+    const { reach, rest } = l.body.shape;
+    turnAtRandom(l, (up + Math.sqrt(Math.max(0, up ** 2 - 2 * GRAVITY * (reach - rest)))) / GRAVITY);
+  }
+
+  /** Gives a die speed from a swing, on top of what it has, but never more than FASTEST that way. One in the air keeps it for when it lands. */
+  function carry(l: Loose, x: number, z: number) {
+    const b = l.body;
+    const more = Math.hypot(x, z);
+    const from = l.fall ? l.fall.velocity : b.vel;
+    const room = Math.max(0, Math.min(more, FASTEST - (from[0] * x + from[2] * z) / more));
+    const to = addScaled(from, [x / more, 0, z / more], room);
+    if (l.fall) l.fall.velocity = to;
+    else [b.vel, b.rests, b.still] = [to, false, 0];
+    [l.time, l.leaning] = [0, 0];
+  }
 
   /** Moves a die in the air on by one step. Once a corner can touch the table, the physics takes over. */
   function drop(l: Loose) {
@@ -234,7 +277,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     if (b.rests && goes(l)) { b.rests = false; b.still = 0; }
     const strong = steep > FLAT ? Math.max(0, Math.min(1, 1 - Math.max(l.time - PATIENCE, quiet - ENOUGH) / FADE)) : 0;
     const way = wayFor(b);
-    b.grip = strong ? GRIP : USUAL;
+    b.grip = slide > 0 ? SLIPPERY : strong || slide > -HOLDS ? GRIP : USUAL;
     b.creep = { x: way[0] * CREEP * strong, z: way[2] * CREEP * strong };
     // (Always some of it down, also when the phone is held upright, or the dice would float.)
     const heavy = 1 - strong + strong * Math.sqrt(Math.max(0.25, 1 - steep * steep));
@@ -267,6 +310,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
   function step() {
     quiet += STEP;
     since += STEP;
+    slide -= STEP;
     if (since > ENOUGH + ACROSS / (CREEP * Math.max(FLAT, Math.hypot(lean.x, lean.z)))) quiet = Math.max(quiet, ENOUGH + STEP);
     if (Math.hypot(lean.x - held.x, lean.z - held.z) > AGAIN) {
       [held, quiet, since] = [lean, 0, 0];
@@ -320,7 +364,19 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     /** (The table counts as moved, so nobody is tired.) */
     flick(way) {
       quiet = since = 0;
-      for (const l of loose) if (l.fall) l.fall.push = way; else flick(l, way);
+      for (const l of loose) if (l.fall) l.fall.push = way; else if (l.pushed > SAME) flick(l, way);
+    },
+    /** (Nobody is tired after this either.) */
+    swing({ x, z }) {
+      if (!x && !z) return;
+      quiet = since = 0;
+      slide = SLIDE;
+      for (const l of loose) carry(l, x * SWING, z * SWING);
+    },
+    /** (Ones that still fall are turning at random already.) */
+    shake(way, hard) {
+      quiet = since = 0;
+      for (const l of loose) if (l.fall) l.fall.push = way; else shake(l, way, hard);
     },
     still: () => loose.every((l) => l.body.rests && !goes(l)),
     fair: () => loose.every((l) => l.fair),

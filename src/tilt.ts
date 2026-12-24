@@ -1,7 +1,8 @@
 // Gravity: feels which side of a phone is the lowest, so the dice can roll there (how they do that is in
 // tumble.ts). People hold a phone at a slant all the time, also while they read what they rolled. So lying dice
 // only get going when the phone is tilted further or to another side than it was, and a slow drift doesn't count. A
-// quick flick of the phone also gets them going, even when it's held level again right after.
+// quick flick of the phone also gets them going, even when it's held level again right after. And when the phone is swung with
+// the arm, the dice are carried along, and fly on when the phone slows down.
 // The sums use no browser code, so the tests can run them too.
 import { makeSensorSwitch, type SensorSwitch } from './sensor.ts';
 
@@ -20,6 +21,12 @@ const JERK = 7;
 const TWIST = 0.25;
 const QUICK = 120;
 const REST = 500;
+
+/** A swing of the arm is gentler than a flick but goes on for longer, so it's told by the speed it builds up (metres per second). Up to SLOW nothing happens (that covers walking and a trembling hand), from FAST on it counts in full. */
+const SLOW = 0.4;
+const FAST = 0.7;
+/** The sensor only feels changes of speed, so the speed is a sum of those. Its small mistakes add up too, so what is older than about this (seconds) is forgotten. */
+const FORGET = 1.2;
 
 /** Where the choice is kept in this browser. */
 const KEY = 'polydice-goblin.gravity';
@@ -74,19 +81,56 @@ export function makeFlickSpotter() {
   };
 }
 
+/** What a swing does to the dice at one moment: how much speed they get along the page (metres per second), and whether the swing was fast enough to get lying dice going. */
+export interface Carry extends Lean { fast: boolean }
+
+/**
+ * Follows how fast the phone moves along the page. While a swing speeds up, the dice are carried along by the table. When the phone
+ * slows down they want to keep their speed, like things on a car seat when the car brakes: `moved` gives that part of it.
+ */
+export function makeSwingSpotter() {
+  let speed: Lean = { x: 0, z: 0 };
+  let top = 0; // the fastest of this swing
+  let last = -Infinity;
+  return {
+    /** Hears one movement (metres per second, per second), with the time in milliseconds. Gives what the dice keep of the speed the phone just lost, or null. */
+    moved({ x, z }: Lean, now: number): Carry | null {
+      const seconds = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const was = speed;
+      const fast = Math.hypot(was.x, was.z);
+      const k = Math.exp(-seconds / FORGET);
+      speed = { x: was.x * k + x * seconds, z: was.z * k + z * seconds };
+      const turned = speed.x * was.x + speed.z * was.z <= 0; // (it now goes the other way: that's a new swing)
+      top = Math.max(turned ? 0 : top, Math.hypot(speed.x, speed.z));
+      const lost = fast && -((x * was.x + z * was.z) / fast) * seconds;
+      const counts = Math.min(1, (Math.max(top, fast) - SLOW) / (FAST - SLOW));
+      if (lost <= 0 || counts <= 0) return null;
+      const share = (Math.min(lost, fast) * counts) / fast;
+      return { x: was.x * share, z: was.z * share, fast: counts === 1 };
+    },
+    /** Whether this way is against a swing that's going on. Then it's no flick, but the arm that brakes or the wrist that gives way. */
+    against: ({ x, z }: Lean) => Math.hypot(speed.x, speed.z) > SLOW && x * speed.x + z * speed.z < 0,
+  };
+}
+
 /** The switch for gravity, and what the phone feels. */
 export interface Tilt extends SensorSwitch {
   /** How the phone leans now. */
   lean(): Lean;
+  /** How it's moved along the page right now (metres per second, per second). */
+  moving(): Lean;
   /** Whether it was tilted, compared to how it was held before. */
   tipped(): boolean;
   /** Takes how it's held now as the usual way. */
   settle(): void;
 }
 
-/** Makes the switch, as it was left last time. `felt` runs after every measurement, and `flicked` at a flick, with the way the dice should go. */
-export function makeTilt(felt: () => void, flicked: (way: Lean) => void): Tilt {
+/** Makes the switch, as it was left last time. `felt` runs after every measurement, `flicked` at a flick, with the way the dice should go, and `swung` while a swing slows down. */
+export function makeTilt(felt: () => void, flicked: (way: Lean) => void, swung: (carry: Carry) => void): Tilt {
   const spot = makeFlickSpotter();
+  const swing = makeSwingSpotter();
+  let moving: Lean = { x: 0, z: 0 };
   let down: [number, number, number] | null = null; // seen from the phone
   let lean: Lean = { x: 0, z: 0 };
   let usual: Lean | null = null; // (none before the first measurement)
@@ -113,7 +157,7 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void): Tilt {
     usual = usual ? toward(usual, lean, seconds, USUAL) : to;
     felt();
     const way = spot.leaned(to, now);
-    if (way) flicked(way);
+    if (way && !swing.against(way)) flicked(way);
   }
 
   /** Hears how the phone is moved. */
@@ -123,8 +167,12 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void): Tilt {
     // iPhones count every direction the other way round than other phones. Gravity tells which kind this is: lying still, a phone should be pushed up.
     const up = (all.x - a.x) * down[0] + (all.y - a.y) * down[1] + (all.z - a.z) * down[2];
     const sign = up > 0 ? -1 : 1;
-    const way = spot.jerked(onPage(a.x * sign, a.y * sign, turned()), performance.now());
+    const now = performance.now();
+    moving = onPage(a.x * sign, a.y * sign, turned());
+    const way = swing.against(moving) ? null : spot.jerked(moving, now);
     if (way) flicked(way);
+    const carry = swing.moved(moving, now);
+    if (carry) swung(carry);
   }
 
   const button = makeSensorSwitch(KEY, { deviceorientation: held, devicemotion: moved });
@@ -133,6 +181,7 @@ export function makeTilt(felt: () => void, flicked: (way: Lean) => void): Tilt {
     /** The same, but it forgets how the phone was held: that may be long ago when it's turned on again. */
     turn(want) { usual = null; lean = { x: 0, z: 0 }; return button.turn(want); },
     lean: () => lean,
+    moving: () => moving,
     tipped: () => Boolean(usual) && tipped(usual!, lean),
     /** Until the first measurement there is nothing to take. */
     settle() { if (usual) usual = lean; },
