@@ -59,7 +59,7 @@ const AGAIN = 400;
 /** Dice that followed the phone have to lie still for so long before their numbers count (milliseconds), so somebody can tilt it back and forth without the card coming in between. */
 const CALM = 600;
 /** So long after the result came up (milliseconds) the phone can be moved without the dice following, to read it or show it to somebody. (The bar on the switch in styles.css takes just as long.) */
-const SHOWN = 10000;
+const SHOWN = 5000;
 /** A D6 straight from the front is just a square: it leans back and aside a little, so it stays a die. */
 const LEAN: Quat = unitQuat([0.13, 0.11 * PICTURE_UP[1], 0.11 * PICTURE_UP[2], 1]);
 
@@ -401,6 +401,7 @@ export function makeTable(el: HTMLElement): Table {
     const now = performance.now();
     if (live) follow(live, now);
     let moving = Boolean(live);
+    document.body.classList.toggle('on-glass', moving && tilt.over()); // (styles.css shows then that the dice lie on the glass)
     const shots: DieShot[] = [];
     const t = thrown;
     if (t) {
