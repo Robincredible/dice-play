@@ -134,8 +134,8 @@ export interface DieView {
 const LENS = Math.tan((28 / 2) * Math.PI / 180); // the camera sees 28 degrees, top to bottom
 const ROOMY = 10; // so many dice have enough room on the table at their usual size
 /** Dice on the glass look this many times as big as on the table, as long as together they don't fill more than this part of the screen. They're always at least a little bigger. */
-const BIGGER = 2.1;
-const FILLED = 0.4;
+const BIGGER = 3;
+const FILLED = 0.6;
 const LEAST = 1.15;
 /** And they're seen through a lens this many times as wide. What is near looks extra big through it, and everything behind that quickly gets smaller. So dice on the glass bulge toward the viewer, a bit like through a fisheye. */
 const WIDER = 2.2;
