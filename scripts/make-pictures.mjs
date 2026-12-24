@@ -1,6 +1,6 @@
 // Makes the little pictures of the dice for the card (site/dice/<look>-<die>.webp) and the page's own
-// icons (site/icon-<size>.png). They are photos of the real 3D dice (src/draw.ts), seen from the front
-// with the highest number up.
+// icons (site/icon-<size>.png, and site/icon-tab.png for the browser's tab). They are photos of the real 3D
+// dice (src/draw.ts), seen from the front with the highest number up.
 //
 // Run it again after adding a look to DESIGNS or changing how one looks. It needs a browser it can control,
 // which isn't part of this project's own packages:
@@ -15,10 +15,11 @@ import { serve, SITE } from './serve.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const SIZE = 228; // a D20, also shown bigger
 const SMALL = 152; // (the other dice: there are many of them)
-const ICONS = [180, 192, 512];
+const ICONS = [180, 192, 512]; // for a phone's home screen, on a dark square: an iPhone fills see-through parts itself
+const TAB = 96; // for the browser's tab: only the die, see-through around it
 
 /** (Runs in the browser.) Draws every die once and gives its file's name and picture. */
-async function photograph([size, small, icons]) {
+async function photograph([size, small, icons, tab]) {
   const { DESIGNS, makeDieView } = await import('/dist/draw.js');
   const { cross, rotate, shapeOf } = await import('/dist/physics.js');
   // The die floats here, without the table's shadow (the only thing drawn as a strip).
@@ -76,6 +77,7 @@ async function photograph([size, small, icons]) {
   const confetti = DESIGNS.find((d) => d.id === 'confetti');
   return [
     ...icons.map((px) => [`icon-${px}.png`, picture('d20', confetti, px, 1.35, '#120b1a').toDataURL('image/png')]),
+    ['icon-tab.png', picture('d20', confetti, tab, 1).toDataURL('image/png')],
     ...['d20', 'd12', 'd100', 'd10', 'd8', 'd6', 'd4'].flatMap((type) => DESIGNS.map((design) =>
       [`dice/${design.id}-${type}.webp`, picture(type, design, type === 'd20' ? size : small, 1).toDataURL('image/webp', type === 'd20' ? 0.9 : 0.8)])),
   ];
@@ -87,7 +89,7 @@ const page = await browser.newPage({ viewport: { width: 1100, height: 1100 }, de
 // An empty page with the site's fonts, to take the pictures on.
 await page.route('**/studio', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="stylesheet" href="/styles.css">' }));
 await page.goto(`${url}studio`);
-for (const [name, data] of await page.evaluate(photograph, [SIZE, SMALL, ICONS])) {
+for (const [name, data] of await page.evaluate(photograph, [SIZE, SMALL, ICONS, TAB])) {
   if (process.argv[2] === 'icons' && !name.startsWith('icon')) continue;
   const file = Buffer.from(data.split(',')[1], 'base64');
   await writeFile(join(SITE, name), file);
