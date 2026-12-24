@@ -311,6 +311,8 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .dice-extra button::after { inset: -3px 0; }
   .dice-which button::after { inset: -2px; }
   .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after { inset: -7px -3px; }
+  /* (Where letters are wide, this one nearly touches "Saved rolls".) */
+  .scenery-open::after { left: 0; }
   .dice-past > div button, .dice-saved form button, .dice-saved .dice-saved-undo { min-width: 44px; min-height: 44px; }
   .dice-saved [data-go] { min-height: 44px; }
   .dice-saved [data-gone] { width: 44px; }
