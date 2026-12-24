@@ -56,6 +56,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 #table::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .9s ease-in-out;
   background: linear-gradient(118deg, transparent 12%, rgba(255, 255, 255, .075) 12.4%, rgba(255, 255, 255, .03) 27%, transparent 27.4%, transparent 31%, rgba(255, 255, 255, .05) 31.4%, rgba(255, 255, 255, .025) 36%, transparent 36.4%); }
 .on-glass #table::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .room { transition: filter .9s ease-in-out; } } /* (still a soft fade, but the scenery doesn't grow slowly) */
 
 /* ---- The table (src/table.ts): the dice roll on a see-through canvas over the background. */
 #table { position: fixed; inset: 0; overflow: hidden; }
