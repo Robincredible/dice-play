@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
+import { backToLimit, momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_EVER, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, tipped } from '../src/tilt.ts';
@@ -173,6 +173,30 @@ test('tilting the table brings dice to the lower side, flat next to each other',
       assert.ok(PHONE.every((w) => a.position[0] * w.nx + a.position[2] * w.nz < w.far + 0.1), 'in view');
       ends.slice(k + 1).forEach((b, n) => assert.ok(Math.hypot(a.position[0] - b.position[0], a.position[2] - b.position[2]) > shapeOf(types[k]!).rest + shapeOf(types[k + 1 + n]!).rest - 0.1, 'not in each other'));
     }
+  }
+});
+
+test('a heap of dice comes to rest in time, in view, flat and next to each other, and stays fair', () => {
+  const random = seeded(47);
+  /** The table as the page makes it for so many dice. */
+  const table = (many: number) => PHONE.map((w) => ({ ...w, far: w.far * Math.sqrt(many / 10) }));
+  for (const many of [7, 20, 50, MOST_EVER]) for (const mixed of [true, false]) {
+    const types = Array.from({ length: many }, (_, i) => (mixed ? ALL[i % ALL.length]![0] : 'd6' as const));
+    const rolls = rollDice(types, 20, table(many), random);
+    const ends = rolls.map((r) => r.at(r.seconds));
+    ends.forEach((a, k) => {
+      const shape = shapeOf(types[k]!);
+      assert.ok(rolls[k]!.seconds <= 8 && Math.abs(a.position[1] - shape.rest) < 1e-6 && rotate(a.rotation, topSide(shape, a.rotation).normal)[1] > 0.9999, 'flat on the table');
+      assert.equal(topSide(shape, a.rotation).number, rolls[k]!.number);
+      assert.ok(table(many).every((w) => a.position[0] * w.nx + a.position[2] * w.nz < w.far + 0.1), 'in view');
+      ends.slice(k + 1).forEach((b, n) => assert.ok(Math.hypot(a.position[0] - b.position[0], a.position[2] - b.position[2]) > shape.rest + shapeOf(types[k + 1 + n]!).rest - 0.1, 'not in each other'));
+    });
+  }
+  // (Heaps of D4s and D20s are the most and the least likely to be laid down by calmDown.)
+  for (const [type, sides] of [['d4', 4], ['d6', 6], ['d20', 20]] as const) {
+    const counts = Array<number>(sides + 1).fill(0);
+    for (let i = 0; i < 40; i++) for (const r of rollDice(Array(30).fill(type), 20, table(30), random)) counts[r.number]!++;
+    assert.ok(uneven(counts) < LIMIT[sides]!, `${type}: ${counts.slice(1).join(' ')}`);
   }
 });
 
@@ -365,6 +389,21 @@ test('advantage and disadvantage throw a second D20 when there is one, and never
   assert.equal(thrownSet(['d20', 'd6', 'd6', 'd6', 'd6'], 'advantage').length, 6);
 });
 
+test('without the limit there can be a hundred dice, and with it the first ones are left', () => {
+  const heap = Array<DieType>(150).fill('d6');
+  assert.equal(readSet(heap.join(',')).length, 6);
+  assert.equal(readSet(heap.join(','), MOST_EVER).length, 100);
+  const set: DieType[] = ['d20', ...heap.slice(0, 30)];
+  assert.ok(!canHaveAdvantage(set) && canHaveAdvantage(set, MOST_EVER));
+  assert.equal(thrownSet(set, 'advantage', MOST_EVER).length, 32);
+  assert.equal(thrownSet(backToLimit(set, 'advantage'), 'advantage').length, 6, 'room for the second D20');
+  assert.equal(backToLimit(set, null).length, 6);
+  assert.deepEqual(readSaved(JSON.stringify([{ name: 'Fireball', dice: set, bonus: 0, edge: 'advantage' }])).map((r) => [r.dice.length, r.edge]), [[31, 'advantage']]);
+  assert.equal(readSaved(JSON.stringify([{ name: 'Too many', dice: heap, bonus: 0, edge: null }])).length, 0);
+  const many = score(heap.slice(0, 20).map((type) => ({ type, number: 3 })), { bonus: 2, edge: null });
+  assert.equal(resultText(many, null), 'You rolled 62 with 20D6 +2.', 'not every die one by one');
+});
+
 test('a saved bonus, advantage and rolls are read back, and nonsense is left out', () => {
   assert.deepEqual(['5', '-20', '21', '1.5', 'x', null].map(readBonus), [5, -20, 0, 0, 0, 0]);
   assert.deepEqual(['on', 'advantage', 'disadvantage', 'off', 'x', null].map(readEdge), ['advantage', 'advantage', 'disadvantage', null, null, null]);
@@ -385,7 +424,7 @@ test('a roll saved under a name is read back, and nonsense is left out', () => {
   const fire: SavedRoll = { name: '<b>Fire</b> & "ice"', dice: ['d6', 'd6'], bonus: -1, edge: null };
   assert.deepEqual(readSaved(JSON.stringify([sword, fire])), [sword, fire]);
   assert.deepEqual([readSaved(null), readSaved('{'), readSaved('{}')], [[], [], []]);
-  assert.deepEqual(readSaved(JSON.stringify([null, 3, { name: 'x' }, { ...sword, name: ' ' }, { ...sword, name: 7 }, { ...sword, dice: [] }, { ...sword, dice: ['d7'] }, { ...sword, dice: Array(7).fill('d6') }, fire])), [fire]);
+  assert.deepEqual(readSaved(JSON.stringify([null, 3, { name: 'x' }, { ...sword, name: ' ' }, { ...sword, name: 7 }, { ...sword, dice: [] }, { ...sword, dice: ['d7'] }, { ...sword, dice: Array(MOST_EVER + 1).fill('d6') }, fire])), [fire]);
   assert.deepEqual(readSaved(JSON.stringify([{ ...fire, bonus: 99, edge: 'disadvantage' }])), [{ ...fire, bonus: 0 }], 'no advantage without a D20');
   assert.deepEqual(readSaved(JSON.stringify([{ ...sword, edge: 'disadvantage' }]))[0]!.edge, 'disadvantage');
   const old = [{ name: 'Sword attack', dice: ['d20'], bonus: 5, advantage: true }, { name: 'Plain', dice: ['d20'], bonus: 0, advantage: false }];

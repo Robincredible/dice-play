@@ -12,6 +12,8 @@ const AHEAD = 0.5;
 const AGAIN = 150;
 /** Sound that still isn't back so many milliseconds after it was asked for is given up on: the next press opens it anew. */
 const GIVE_UP = 1000;
+/** Of a roll with more hits than this, only the hardest are heard. */
+const MOST_HITS = 160;
 
 /** The sounds of the dice. */
 export interface DiceSound {
@@ -126,7 +128,10 @@ export function makeDiceSound(): DiceSound {
       master.gain.value = 0.9 * volume;
       master.connect(through);
       const start = ctx.currentTime + 0.01;
-      const left = impacts.filter((h) => h.t >= from).sort((a, b) => a.t - b.t);
+      let heard = impacts.filter((h) => h.t >= from);
+      // (A heap of dice makes many more hits than anybody can tell apart, and each one is work for the device.)
+      if (heard.length > MOST_HITS) heard = heard.sort((a, b) => b.force - a.force).slice(0, MOST_HITS);
+      const left = heard.sort((a, b) => a.t - b.t);
       let timer: ReturnType<typeof setTimeout> | undefined;
       /** Makes the hits that are up next. (Ones that are over already are left out: the page was held up, or in the background.) */
       const plan = () => {

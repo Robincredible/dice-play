@@ -8,7 +8,7 @@
 //
 // It stays fair because the tilt comes after chance: a die that was held up close falls down turning at random, so that every
 // side is as likely as the others when it lands. Which number is where makes no difference to what happens then.
-import { addScaled, blend, cross, dot, ease, flatEnd, GRAVITY, liesFlat, makeBody, mulQuat, pairUp, randomRotation, reachOf, rotate, shapeOf, shove, speedAt, STEP, stepAll, topSide, unit, unitQuat, type Body, type DieType, type Impact, type Motion, type Pair, type Quat, type Vec3, type Wall } from './physics.ts';
+import { addScaled, blend, cross, dot, ease, flatEnd, GRAVITY, liesFlat, makeBody, mulQuat, nearby, pairUp, randomRotation, reachOf, rotate, shapeOf, shove, speedAt, STEP, stepAll, topSide, unit, unitQuat, type Body, type DieType, type Impact, type Motion, type Pair, type Quat, type Vec3, type Wall } from './physics.ts';
 
 /** How far the table leans to the right (x) and toward the viewer (z), see tilt.ts. */
 interface Lean { x: number; z: number }
@@ -118,6 +118,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     return l;
   });
   let pairs: Pair[] = pairUp(loose.map((l) => l.body));
+  let near = pairs; // the ones that could touch soon (looked up for every picture)
   let left = 0; // time that wasn't enough for a whole step
   let held = lean; // how the table leaned at its last real change
   let quiet = 0; // for how long no die has got any further down since then
@@ -274,7 +275,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     for (const l of loose) if (l.fall) { drop(l); quiet = since = 0; }
     const down = loose.filter((l) => !l.fall);
     for (const l of down) pull(l);
-    stepAll(down.map((l) => l.body), down.length < loose.length ? pairUp(down.map((l) => l.body)) : pairs, [], 0);
+    stepAll(down.map((l) => l.body), down.length < loose.length ? nearby(pairUp(down.map((l) => l.body))) : near, [], 0);
     for (const l of down) {
       const b = l.body;
       if (b.rests) {
@@ -308,6 +309,7 @@ export function makeTumble(dice: { type: DieType; motion: Motion; rests: boolean
     go(seconds, now) {
       lean = now;
       left += Math.min(LONGEST, seconds);
+      near = nearby(pairs);
       for (; left >= STEP; left -= STEP) step();
       return loose.flatMap((l) => {
         const hits = l.body.impacts.splice(0).sort((a, b) => b.force - a.force);
