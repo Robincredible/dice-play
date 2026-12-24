@@ -477,7 +477,7 @@ export function makeTable(el: HTMLElement): Table {
     const dice = [...t.dice].sort((a, b) => order.indexOf(b.type) - order.indexOf(a.type));
     const edge = myEdge();
     const result = score(dice.map((d) => ({ type: d.type, number: d.roll.number })), { bonus: myBonus(), edge });
-    // A D20 on 20 glows with a chime, one on 1 gets a sad thud. (Not again when only another die was thrown. With both, the chime wins.)
+    // A D20 on 20 glows with a pop, one on 1 gets a sad thud. (Not again when only another die was thrown. With both, the pop wins.)
     const moments = dice.map((d, i) => (d.told ? null : momentOf(result.dice[i]!)));
     dice.forEach((d, i) => Object.assign(d, { out: result.dice[i]!.out, told: true, glows: moments[i] === 'crit' }));
     const moment = moments.includes('crit') ? 'crit' : moments.includes('fumble') ? 'fumble' : null;
