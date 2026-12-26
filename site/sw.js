@@ -22,5 +22,6 @@ async function answer(request) {
 }
 
 self.addEventListener('fetch', (e) => {
+  if (e.request.cache === 'no-store') return; // (src/update.ts wants the website itself, and never a saved copy)
   if (e.request.method === 'GET' && new URL(e.request.url).origin === self.location.origin) e.respondWith(answer(e.request));
 });
