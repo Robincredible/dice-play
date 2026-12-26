@@ -9,7 +9,7 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 - **Eight sceneries** behind the dice: firelight on a dark table, a map, a forest, a town, a dungeon, a temple, a wooden table and a tavern.
 - **Fair rolls.** Every throw is a real physics simulation in which the dice also bump into each other, and whatever lands on top is the result. The tests check this for every die.
 - **Fits every screen**, from a phone to a 4K screen lying on a game table, where the dice and buttons grow along.
-- **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt, flick or swing it, and the dice roll that way), a list of your last 20 rolls, and your own saved rolls, such as "Sword attack".
+- **Extras:** a bonus or penalty (D20 + 5), advantage or disadvantage (two D20s, the higher or the lower one counts), shake to roll and gravity on a phone (tilt, flick or swing it, and the dice roll that way), a list of your last 20 rolls, statistics of your D20s (the average, and how many natural 20s and 1s), and your own saved rolls, such as "Sword attack".
 - **Natural 20s and 1s get their moment:** a D20 that lands on 20 glows, with a pop and a sparkle, one on 1 gets a sad little thud. (Not the D20 that is left out with advantage or disadvantage.)
 - **Works offline** after the first visit (a scenery once you've chosen it), and can be added to a phone's home screen.
 
@@ -35,11 +35,12 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Change the background | Press "Scenery" in the upper right corner and choose one |
 | Hide the controls, so only the dice, the scenery, the result and the Roll button are left | Press the eye in the upper right corner (lower left on a phone on its side). "Show" or the Escape key brings everything back |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list. "Clear" empties it, and "Undo" brings the rolls back |
+| See how lucky your D20s are | Over your recent rolls: how many you rolled, their average without any bonus, and how many were a natural 20 or 1. Perfectly even luck would give an average of 10.5. The D20 that is left out with advantage or disadvantage isn't counted. "Clear" only empties the list; "Reset" starts the statistics again, and "Undo" brings them back |
 | Read how to play, or switch the sound off | Press the question mark in the upper right corner (lower left on a phone on its side) |
 | Get the newest version while the page is open | Press "Update ready" under the buttons in the upper right corner (lower left on a phone on its side). It appears by itself when there is one. Your dice and rolls stay |
 | Close a list or the choice of scenery | Press its button again or the Escape key, which closes the one you opened last |
 
-Your dice, their looks, scenery, extras, recent rolls, saved rolls and whether the controls are hidden and the sound is off are remembered in your browser. Nothing is sent anywhere (the page only asks its own website now and then whether there is a newer version), and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
+Your dice, their looks, scenery, extras, recent rolls, statistics, saved rolls and whether the controls are hidden and the sound is off are remembered in your browser. Nothing is sent anywhere (the page only asks its own website now and then whether there is a newer version), and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
 
 ## Run it on your computer
 
@@ -73,7 +74,7 @@ A roll goes through the files in this order:
 | --- | --- |
 | `src/diceset.ts` | The kinds of dice, how a roll adds up (with a bonus, advantage and disadvantage), which look each die has, and reading what was saved |
 | `src/moment.ts` | The pop for a natural 20 and the sad thud for a natural 1 |
-| `src/history.ts` | The list of recent rolls |
+| `src/history.ts` | The list of recent rolls, with the statistics of the D20s over it |
 | `src/saved.ts` | The list of rolls saved under a name |
 | `src/panels.ts` | Lets the Escape key close the list that was opened last |
 | `src/help.ts` | The button with the question mark: how to play, and the switch for the sound |

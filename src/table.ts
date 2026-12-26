@@ -563,6 +563,8 @@ export function makeTable(el: HTMLElement): Table {
     const result = score(dice.map((d) => ({ type: d.type, number: d.roll.number })), { bonus: myBonus(), edge });
     // A D20 on 20 glows with a pop, one on 1 gets a sad thud. (Not again when only another die was thrown. With both, the pop wins.)
     const moments = dice.map((d, i) => (d.told ? null : momentOf(result.dice[i]!)));
+    // (The statistics count every throw once too.)
+    const fresh = result.dice.filter((_, i) => !dice[i]!.told);
     dice.forEach((d, i) => Object.assign(d, { out: result.dice[i]!.out, told: true, glows: moments[i] === 'crit' }));
     const moment = moments.includes('crit') ? 'crit' : moments.includes('fumble') ? 'fumble' : null;
     if (moment) hush = sound.moment(moment);
@@ -570,7 +572,7 @@ export function makeTable(el: HTMLElement): Table {
     // (Only this one result gets the name of a saved roll. A next one with the same dice can be for something else.)
     if (t.name) result.name = t.name;
     delete t.name;
-    past.add(result);
+    past.add(result, fresh);
     const { natural, bonus } = result;
     const top = result.dice.find((d) => !d.out)!.number; // (of a natural 20 or 1: which of the two)
     const alone = dice.length === 1 && !bonus;
