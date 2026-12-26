@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEIGHBOURS, rollDice, rollDie, rollFromHand, rotate, shapeOf, showSide, topSide, turnTo, type DieType, type Motion, type Other, type Quat, type Roll, type Vec3 } from '../src/physics.ts';
-import { backToLimit, momentOf, canHaveAdvantage, cleanName, DICE_TYPES, MOST_EVER, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
+import { backToLimit, momentOf, canHaveAdvantage, cleanName, d20Stats, DICE_TYPES, MOST_EVER, MOST_NAME, MOST_PAST, MOST_SAVED, moveLooks, readBonus, readCounts, readEdge, readLooks, readPast, readSaved, readSet, resultText, rollText, score, setText, sideText, signed, thrownSet, total, withD20s, withRoll, withSaved, type Edge, type SavedRoll } from '../src/diceset.ts';
 import { bringSavedAlong } from '../src/moved.ts';
 import { makeShakeSpotter } from '../src/shake.ts';
 import { leanOf, makeFlickSpotter, makeJar, tipped } from '../src/tilt.ts';
@@ -604,6 +604,17 @@ test('a saved bonus, advantage and rolls are read back, and nonsense is left out
   let past = [roll];
   for (let i = 0; i < 30; i++) past = withRoll(past, { ...roll, total: i });
   assert.ok(past.length === MOST_PAST && past[0]!.total === 29, 'the newest first, the oldest gone');
+});
+
+test('the statistics count the D20s that count, and nonsense starts them again', () => {
+  const none = readCounts(null);
+  assert.deepEqual(d20Stats(none), { rolled: 0, average: 0, crits: 0, fumbles: 0 });
+  const edge = score([{ type: 'd20', number: 1 }, { type: 'd20', number: 20 }, { type: 'd6', number: 1 }], { bonus: 5, edge: 'advantage' });
+  const three = score([20, 1, 4].map((number) => ({ type: 'd20', number })), { bonus: 0, edge: null });
+  const counts = withD20s(withD20s(none, edge.dice), three.dice);
+  assert.deepEqual(d20Stats(counts), { rolled: 4, average: 45 / 4, crits: 2, fumbles: 1 }, 'not the 1 that was out, the D6 or the bonus');
+  assert.deepEqual(readCounts(counts.join(',')), counts);
+  for (const bad of ['', '1,2', `${counts.join(',')},0`, counts.join(',').replace('2', '-2'), counts.join(',').replace('2', '1.5'), counts.join(',').replace('2', '<b>')]) assert.deepEqual(readCounts(bad), none, bad);
 });
 
 test('a roll saved under a name is read back, and nonsense is left out', () => {
