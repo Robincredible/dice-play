@@ -155,6 +155,25 @@ export function readPast(saved: string | null): Result[] {
 /** The recent rolls with one more roll in front; the oldest goes when it gets too long. */
 export const withRoll = (past: Result[], result: Result): Result[] => [result, ...past].slice(0, MOST_PAST);
 
+/** How often each side of a D20 came up: the first number is for 1, the last for 20. */
+export type D20Counts = number[];
+
+/** Reads the saved counts ("3,0,5,…"): twenty whole numbers, or all zero when they make no sense. */
+export function readCounts(saved: string | null): D20Counts {
+  const counts = (saved || '').split(',').map(Number);
+  return counts.length === 20 && counts.every((n) => Number.isSafeInteger(n) && n >= 0) ? counts : Array<number>(20).fill(0);
+}
+
+/** The counts with these dice added. Only D20s, and not one that is out with advantage or disadvantage: that isn't what somebody rolled. */
+export const withD20s = (counts: D20Counts, dice: Result['dice']): D20Counts => counts.map((n, i) => n + dice.filter((d) => d.type === 'd20' && !d.out && d.number === i + 1).length);
+
+/** What the counts tell: how many D20s were rolled, their average (without any bonus; 0 when there are none), and how many were a 20 or a 1. */
+export function d20Stats(counts: D20Counts): { rolled: number; average: number; crits: number; fumbles: number } {
+  const rolled = counts.reduce((sum, n) => sum + n, 0);
+  const all = counts.reduce((sum, n, i) => sum + n * (i + 1), 0);
+  return { rolled, average: rolled && all / rolled, crits: counts[19]!, fumbles: counts[0]! };
+}
+
 /** A typed name without spaces around it, line breaks or other signs that can't be seen, and not too long. */
 export const cleanName = (typed: string) => [...typed.replace(/[\s\p{Cc}]+/gu, ' ').trim()].slice(0, MOST_NAME).join('').trim();
 

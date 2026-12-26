@@ -245,8 +245,15 @@ test('save a roll, use the lists, and roll with the keys', async ({ page, isMobi
     const many = 2;
     await expect(past.locator('li')).toHaveCount(many);
     await expect(past.locator('li').first()).toContainText('Dread <b>axe</b>');
+    // (The statistics: two rolls with disadvantage, so two D20s that count. They stay when the list is cleared.)
+    const stats = past.getByRole('region', { name: '2 D20s rolled' });
+    await expect(stats.locator('dd').first()).toHaveText(/^\d+\.[05]$/);
+    await past.getByRole('button', { name: 'Reset the statistics' }).click();
+    await expect(past.getByRole('region', { name: '0 D20s rolled' })).toBeVisible();
+    await past.getByRole('button', { name: 'Undo the reset' }).click();
     await past.getByRole('button', { name: 'Clear' }).click();
     await expect(past.locator('li')).toHaveCount(0);
+    await expect(stats).toBeVisible();
     await past.getByRole('button', { name: 'Undo' }).click();
     await expect(past.locator('li')).toHaveCount(many);
     if (isMobile) { await page.keyboard.press('Escape'); await expect(past.locator('ol')).toBeHidden(); return; }

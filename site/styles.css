@@ -204,6 +204,16 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-past .crit > b { color: #ffc861; }
 .dice-past .fumble > b { color: #ff6b6b; }
 .dice-past p { display: inline; margin: 0; }
+/* (The statistics over the list: a line with a button, and three numbers side by side under it.) */
+.dice-stats { display: grid; grid-template-columns: 1fr auto; align-items: center; margin-bottom: calc(6 * var(--px)); padding-bottom: calc(8 * var(--px)); border-bottom: 1px solid rgba(255, 255, 255, .3); }
+.dice-stats h2 { margin: 0; font-size: inherit; font-weight: 600; }
+.dice-past .dice-stats button { margin-right: calc(-4 * var(--px)); padding: calc(4 * var(--px)); border: 0; background: none; text-decoration: underline; }
+.dice-stats dl { display: grid; grid-template-columns: repeat(3, 1fr); grid-column: 1 / -1; gap: calc(4 * var(--px)); margin: calc(4 * var(--px)) 0 0; text-align: center; }
+.dice-stats dl > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.dice-stats dt { font-size: calc(11 * var(--px)); opacity: .85; }
+.dice-stats dd { margin: 0; font: 900 calc(24 * var(--px))/1.1 "Playfair Display", Georgia, serif; font-variant-numeric: lining-nums; }
+.dice-stats .crit dd { color: #ffc861; }
+.dice-stats .fumble dd { color: #ff6b6b; }
 /* ---- The saved rolls (src/saved.ts): each one is a button that rolls it, with a cross beside it to delete it. */
 /* (Only the list scrolls, so what is needed to save another one stays in view.) */
 .dice-saved > div { display: flex; flex-direction: column; }
