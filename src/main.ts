@@ -5,12 +5,14 @@ import { DESIGNS } from './draw.js';
 import { bringSavedAlong, dropOldCopy } from './moved.js';
 import { makeScenery, SCENERIES, sceneryPicture } from './scenery.js';
 import { diePicture, makeTable } from './table.js';
+import { watchForUpdate } from './update.js';
 
 bringSavedAlong(localStorage); // (first of all: the lines below read what was saved)
 const el = document.getElementById('table')!;
 const table = makeTable(el);
 table.lay();
 makeScenery(el, document.querySelector<HTMLElement>('.room')!, table.scenery);
+watchForUpdate(el);
 
 // The keys: D, space or Enter rolls, Shift + D opens the choice of dice. (On a button, space and Enter press that, and where a name is typed they are just letters.)
 document.addEventListener('keydown', (e) => {

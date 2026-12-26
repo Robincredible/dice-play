@@ -14,6 +14,7 @@ import { density, growth } from '../src/pixels.ts';
 import { KNOCKS, makeTake, type KnockId } from '../src/knock.ts';
 import { FLARE, makeFlare } from '../src/flare.ts';
 import { hasFire, hasWater, isFire, isWater } from '../src/spots.ts';
+import { readVersion } from '../src/update.ts';
 import { readScenery, SCENERIES, sceneryPicture } from '../src/scenery.ts';
 
 /** Random numbers that are the same every run (mulberry32), so the test can't fail by bad luck. */
@@ -832,4 +833,9 @@ test('what was saved under the old name moves to the new one', () => {
   assert.deepEqual(Object.fromEntries(saved), now);
   bringSavedAlong(storage); // (a second time changes nothing)
   assert.deepEqual(Object.fromEntries(saved), now);
+});
+
+test('the version is read from its file, and from nothing else', () => {
+  assert.equal(readVersion("// Written by scripts/stamp.mjs.\nexport const VERSION = '477f5f28f32b';\n"), '477f5f28f32b');
+  for (const other of ['', "export const VERSION = 'none';", '<html>Sign in to the wifi</html>']) assert.equal(readVersion(other), null);
 });
