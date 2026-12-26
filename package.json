@@ -9,8 +9,8 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc",
-    "start": "tsc && node scripts/serve.mjs",
+    "build": "tsc && node scripts/stamp.mjs",
+    "start": "npm run build && node scripts/serve.mjs",
     "test": "tsc -p tsconfig.test.json && node --test test/*.test.ts && node scripts/check-comments.mjs",
     "test:browser": "playwright test"
   },

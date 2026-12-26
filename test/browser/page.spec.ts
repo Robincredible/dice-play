@@ -1,5 +1,5 @@
 // The browser check: does the real page work for a visitor? It opens the page, rolls, checks the result (also with disadvantage), and
-// changes the look, the shape of the page and the scenery, saves a roll and hides the controls. The rules of the dice are tested in dice.test.ts; this is only about the page.
+// changes the look, the shape of the page and the scenery, saves a roll, hides the controls and gets an update. The rules of the dice are tested in dice.test.ts; this is only about the page.
 // It can't tell whether the dice look good, only that something is drawn. playwright.config.ts says how it runs.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -343,6 +343,49 @@ test('a first visit: read the help, switch the sound off, choose dice before the
     await expect(page.locator('.dice-card.on .dice-said')).toBeVisible();
     const rolls = await page.evaluate(() => JSON.parse(localStorage.getItem('polydice-goblin.rolls')!).length);
     expect(rolls).toBe(1);
+  });
+
+  expect(problems).toEqual([]);
+});
+
+test('a newer version on the website: a button offers it, and a press loads it', async ({ page, context }) => {
+  const problems = await open(page);
+  const button = page.getByRole('button', { name: 'Update ready' });
+  /** What happens when somebody comes back to the page after so many minutes. (It looks at most once a minute.) */
+  const comeBack = (minutes: number) => page.evaluate((minutes) => {
+    const now = Date.now;
+    Date.now = () => now() + minutes * 60_000;
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = now;
+  }, minutes);
+  /** What the copy for use without a connection says the version is. */
+  const saved = () => page.evaluate(async () => (await (await caches.match('dist/version.js'))?.text()) ?? '');
+  await expect.poll(saved).toContain('VERSION');
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+
+  await test.step('the same version: no button', async () => {
+    const looked = page.waitForResponse(/version\.js$/);
+    await comeBack(2);
+    await (await looked).finished();
+    await page.waitForTimeout(500);
+    await expect(button).toHaveCount(0);
+  });
+
+  await test.step('another version: the button comes, and the new files are saved already', async () => {
+    await context.route(/version\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', body: "export const VERSION = '0123456789ab';" }));
+    await comeBack(4);
+    await expect(button).toBeVisible();
+    expect(await saved()).toContain('0123456789ab');
+  });
+
+  await test.step('a press loads the page again, and then there is nothing newer', async () => {
+    await Promise.all([page.waitForEvent('load'), button.click()]);
+    await page.getByRole('button', { name: 'Tap to roll' }).waitFor();
+    const looked = page.waitForResponse(/version\.js$/);
+    await comeBack(2);
+    await (await looked).finished();
+    await page.waitForTimeout(500);
+    await expect(button).toHaveCount(0);
   });
 
   expect(problems).toEqual([]);
