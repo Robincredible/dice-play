@@ -27,3 +27,5 @@ For a big change, open an [issue](https://github.com/Robincredible/polydice-gobl
 ## Put your own version online
 
 In your copy on GitHub, open Settings, then Pages, and set Source to **GitHub Actions**. Then open the Actions tab, switch the workflows on if it asks, and run **Site**. From then on every change on `main` goes online by itself.
+
+Change the two addresses that start with `https://robincredible.github.io` in `site/index.html` to your own. Chats use them for the preview they show with a link.

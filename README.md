@@ -98,12 +98,13 @@ A roll goes through the files in this order:
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
 | `scripts/stamp.mjs` | Gives the website its version after compiling: a fingerprint of its files, so it changes by itself |
-| `scripts/make-pictures.mjs` | Makes the little dice pictures and the icons from the real 3D dice |
+| `scripts/make-pictures.mjs` | Makes the little dice pictures, the icons and the picture that chats show with a link to the page, from the real 3D dice |
 | `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |
 | `test/sound.test.ts` | The tests of the sound coming back, with a pretend browser that behaves like Safari |
 | `test/dice.test.ts` | The tests of the dice and of the small choices the page makes |
 | `test/browser/page.spec.ts` | The browser check: whether the page works for a visitor. `playwright.config.ts` says how it runs |
+| `test/link.test.ts` | The tests of the preview that chats show with a link to the page |
 | `test/serve.test.ts` | The tests of that small web server |
 | `PRODUCT.md` | Who the page is for and what a design change must not break, for people and for design tools |
 | `.claude/`, `.impeccable/` | [Impeccable](https://impeccable.style), a design helper for the coding assistant Claude Code, with its settings. Not part of the page. Made by others, under the Apache License 2.0 |
