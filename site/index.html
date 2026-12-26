@@ -9,6 +9,19 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Polydice Goblin</title>
   <meta name="description" content="Roll, grab and throw 3D dice: D4 to D20, in 22 looks.">
+  <!-- The preview that chats such as Messenger show with a link to this page. They only understand full addresses here.
+       They also remember a picture by its address: a new picture needs a new file name, and the old file has to stay for
+       links that were sent before. scripts/make-pictures.mjs makes the picture. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://robincredible.github.io/polydice-goblin/">
+  <meta property="og:title" content="Polydice Goblin">
+  <meta property="og:description" content="Roll, grab and throw 3D dice: D4 to D20, in 22 looks.">
+  <meta property="og:image" content="https://robincredible.github.io/polydice-goblin/link-picture.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Five colourful 3D dice on a dark game table, with a D20 showing 20 in the middle.">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#120b1a">
   <meta name="color-scheme" content="dark">
   <!-- iPhone "Add to Home Screen": open full screen like an app. (No apple-mobile-web-app-status-bar-style

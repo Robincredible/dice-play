@@ -1,12 +1,13 @@
 // Makes the little pictures of the dice for the card (site/dice/<look>-<die>.webp) and the page's own
 // icons (site/icon-<size>.png, and site/icon-tab.png for the browser's tab). They are photos of the real 3D
-// dice (src/draw.ts), seen from the front with the highest number up.
+// dice (src/draw.ts), seen from the front with the highest number up. A few of those photos together, with the
+// page's name and its firelight, make the picture that chats show with a link to the page (site/link-picture.jpg).
 //
 // Run it again after adding a look to DESIGNS or changing how one looks. It needs a browser it can control,
 // which isn't part of this project's own packages:
 //   npm run build
 //   npm i --prefix /tmp/pw playwright && npx --prefix /tmp/pw playwright install chromium
-//   NODE_PATH=/tmp/pw/node_modules node scripts/make-pictures.mjs           (add "icons" for only the icons)
+//   NODE_PATH=/tmp/pw/node_modules node scripts/make-pictures.mjs           (add "icons" for only the icons, "link" for only the link's picture)
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -17,9 +18,17 @@ const SIZE = 228; // a D20, also shown bigger
 const SMALL = 152; // (the other dice: there are many of them)
 const ICONS = [180, 192, 512]; // for a phone's home screen, on a dark square: an iPhone fills see-through parts itself
 const TAB = 96; // for the browser's tab: only the die, see-through around it
+// The dice in the link's picture: kind, look, how wide (pixels), where its middle is (from the picture's middle and
+// its top), and how far it leans (degrees). The first one lies at the back. Some chats cut the picture to a square,
+// so the D20 and the name have to fit in the middle 630 pixels.
+const LINK = [
+  ['d12', 'mermaid', 215, -464, 300, -14], ['d8', 'phoenix', 215, 464, 300, 12],
+  ['d6', 'amethyst', 235, -275, 262, -8], ['d10', 'wildwood', 240, 275, 262, 9],
+  ['d20', 'confetti', 400, 0, 232, 0],
+];
 
-/** (Runs in the browser.) Draws every die once and gives its file's name and picture. */
-async function photograph([size, small, icons, tab]) {
+/** (Runs in the browser.) Draws every die once and gives its file's name and picture. With `only` it leaves out the ones that aren't asked for: the graphics are slow without a graphics chip. */
+async function photograph([size, small, icons, tab, link, only]) {
   const { DESIGNS, makeDieView } = await import('/dist/draw.js');
   const { cross, rotate, shapeOf } = await import('/dist/physics.js');
   // The die floats here, without the table's shadow (the only thing drawn as a strip).
@@ -75,25 +84,55 @@ async function photograph([size, small, icons, tab]) {
     return photo;
   };
   const confetti = DESIGNS.find((d) => d.id === 'confetti');
-  return [
+  const photos = link.map(([type, look, px]) => [`link/${type}`, picture(type, DESIGNS.find((d) => d.id === look), px, 1).toDataURL('image/png')]);
+  if (only === 'link') return photos;
+  const pageIcons = [
     ...icons.map((px) => [`icon-${px}.png`, picture('d20', confetti, px, 1.35, '#120b1a').toDataURL('image/png')]),
     ['icon-tab.png', picture('d20', confetti, tab, 1).toDataURL('image/png')],
+  ];
+  if (only === 'icons') return pageIcons;
+  return [
+    ...photos,
+    ...pageIcons,
     ...['d20', 'd12', 'd100', 'd10', 'd8', 'd6', 'd4'].flatMap((type) => DESIGNS.map((design) =>
       [`dice/${design.id}-${type}.webp`, picture(type, design, type === 'd20' ? size : small, 1).toDataURL('image/webp', type === 'd20' ? 0.9 : 0.8)])),
   ];
 }
 
+/** The page that the link's picture is a photo of: the site's own background, the dice (their pictures by kind) and the name. */
+const linkPage = (photos) => `<!doctype html><link rel="stylesheet" href="/styles.css">
+  <style>
+    img { position: absolute; filter: drop-shadow(0 22px 20px rgba(0, 0, 0, .6)); }
+    h1 { position: absolute; inset: auto 0 52px; margin: 0; text-align: center; font: 900 78px/1 "Playfair Display"; text-shadow: 0 3px 14px rgba(0, 0, 0, .7); }
+  </style>
+  <div class="room"></div>
+  ${LINK.map(([type, , px, x, y, lean]) => `<img src="${photos.get(type)}" style="left: ${600 + x - px / 2}px; top: ${y - px / 2}px; rotate: ${lean}deg">`).join('')}
+  <h1>Polydice Goblin</h1>`;
+
+const only = process.argv[2];
 const { url, server } = await serve(0);
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1100, height: 1100 }, deviceScaleFactor: 2 });
 // An empty page with the site's fonts, to take the pictures on.
 await page.route('**/studio', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="stylesheet" href="/styles.css">' }));
 await page.goto(`${url}studio`);
-for (const [name, data] of await page.evaluate(photograph, [SIZE, SMALL, ICONS, TAB])) {
-  if (process.argv[2] === 'icons' && !name.startsWith('icon')) continue;
-  const file = Buffer.from(data.split(',')[1], 'base64');
+/** Saves a picture in the site folder, and says how big it is. */
+async function save(name, file) {
   await writeFile(join(SITE, name), file);
   console.log(`${name}  ${(file.length / 1024).toFixed(1)} KB`);
+}
+const photos = new Map(); // (the ones for the link's picture)
+for (const [name, data] of await page.evaluate(photograph, [SIZE, SMALL, ICONS, TAB, LINK, only])) {
+  if (name.startsWith('link/')) photos.set(name.slice(5), data);
+  else await save(name, Buffer.from(data.split(',')[1], 'base64'));
+}
+if (!only || only === 'link') {
+  // 1200 by 630 is the size chats ask for. JPEG, because not all of them can show WebP.
+  const card = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+  await card.route('**/link', (route) => route.fulfill({ contentType: 'text/html', body: linkPage(photos) }));
+  await card.goto(`${url}link`);
+  await card.evaluate(() => document.fonts.ready);
+  await save('link-picture.jpg', await card.screenshot({ type: 'jpeg', quality: 88, animations: 'disabled' }));
 }
 await browser.close();
 server.close();
