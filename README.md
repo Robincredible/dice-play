@@ -36,9 +36,10 @@ A web page with 3D dice to roll, grab and throw. There is no server and no frame
 | Hide the controls, so only the dice, the scenery, the result and the Roll button are left | Press the eye in the upper right corner (lower left on a phone on its side). "Show" or the Escape key brings everything back |
 | See your recent rolls | They are listed in the corner. On a phone, press "Recent rolls" first; on a computer, that closes the list. "Clear" empties it, and "Undo" brings the rolls back |
 | Read how to play, or switch the sound off | Press the question mark in the upper right corner (lower left on a phone on its side) |
+| Get the newest version while the page is open | Press "Update ready" under the buttons in the upper right corner (lower left on a phone on its side). It appears by itself when there is one. Your dice and rolls stay |
 | Close a list or the choice of scenery | Press its button again or the Escape key, which closes the one you opened last |
 
-Your dice, their looks, scenery, extras, recent rolls, saved rolls and whether the controls are hidden and the sound is off are remembered in your browser. Nothing is sent anywhere, and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
+Your dice, their looks, scenery, extras, recent rolls, saved rolls and whether the controls are hidden and the sound is off are remembered in your browser. Nothing is sent anywhere (the page only asks its own website now and then whether there is a newer version), and the page may only load its own files: a rule at the top of `site/index.html` makes the browser refuse everything else.
 
 ## Run it on your computer
 
@@ -53,7 +54,7 @@ Then open http://localhost:4321. After changing something in `src`, stop it with
 
 `npm test` checks the types, the dice's fairness, and that every function has a comment.
 
-`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look, changes the scenery, saves a roll and hides the controls. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
+`npm run test:browser` opens the page in a real browser, at the size of a phone and of a computer, and rolls, changes the look, changes the scenery, saves a roll, hides the controls and gets an update. The first time, get that browser with `npx playwright install chromium`. GitHub runs both kinds of tests on every change.
 
 Want to change something, or make your own version? [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
@@ -77,6 +78,8 @@ A roll goes through the files in this order:
 | `src/panels.ts` | Lets the Escape key close the list that was opened last |
 | `src/help.ts` | The button with the question mark: how to play, and the switch for the sound |
 | `src/hide.ts` | The button that hides all controls and brings them back |
+| `src/update.ts` | Looks whether there is a newer version of the page, gets it, and offers it with a button |
+| `src/version.ts` | Which version the page is. `scripts/stamp.mjs` fills it in |
 | `src/limit.ts` | The limit on the number of dice, and bringing it back when many dice were too much for the page |
 | `src/smooth.ts` | Notices when a device can't draw the dice smoothly, and picks lighter graphics for it |
 | `src/pixels.ts` | How much bigger things are on a big screen, and how sharp the dice are drawn |
@@ -93,6 +96,7 @@ A roll goes through the files in this order:
 | `site/` | The website: the page, its styles, pictures and fonts. The compiled code goes in `site/dist`, which is not in git |
 | `site/sw.js` | Keeps the page working offline |
 | `scripts/serve.mjs` | The small web server behind `npm start` |
+| `scripts/stamp.mjs` | Gives the website its version after compiling: a fingerprint of its files, so it changes by itself |
 | `scripts/make-pictures.mjs` | Makes the little dice pictures, the icons and the picture that chats show with a link to the page, from the real 3D dice |
 | `scripts/make-sceneries.mjs` | Makes the background pictures. They are drawn by code: `scenery-art.mjs` has the seven drawings, `scenery-kit.mjs` the tools for them (ink lines, stones, trees, light) |
 | `scripts/check-comments.mjs` | Checks that every function has a comment |

@@ -261,9 +261,15 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 .dice-hide svg { width: calc(18 * var(--px)); height: calc(18 * var(--px)); }
 #table:not(.bare) .dice-hide span, .bare .dice-hide .line { display: none; }
 .bare .dice-hide { padding: 0 calc(12 * var(--px)) 0 calc(10 * var(--px)); }
-.bare .dice-corner, .bare .scenery, .bare .help, .bare .dice-first, .bare .dice-choose > :not(.dice-do), .bare .dice-choose .dice-more, .bare .dice-what { display: none; }
+.bare .dice-corner, .bare .scenery, .bare .help, .bare .update, .bare .dice-first, .bare .dice-choose > :not(.dice-do), .bare .dice-choose .dice-more, .bare .dice-what { display: none; }
 /* (The button to roll only says "Roll" there, and is a bit bigger: it's the one people keep pressing.) */
 .bare .dice-choose .dice-go { padding: calc(8 * var(--px)) calc(28 * var(--px)); font-size: calc(15 * var(--px)); }
+/* ---- "Update ready" (src/update.ts), under the buttons in the upper right corner. An open list or the help goes over it. */
+.update { position: absolute; z-index: 4; top: calc(58 * var(--px) + var(--safe-top)); right: calc(12 * var(--px) + var(--safe-right)); }
+.update button { position: relative; display: block; min-height: calc(32 * var(--px)); padding: 0 calc(14 * var(--px)); border: 0; border-radius: calc(16 * var(--px)); background: #fff; color: #14101c; box-shadow: 0 calc(2 * var(--px)) calc(12 * var(--px)) rgba(0, 0, 0, .5); font-size: calc(13 * var(--px)); font-weight: 700; white-space: nowrap; cursor: pointer; touch-action: manipulation; animation: hint .3s both; }
+.update button:hover { background: #e6e1ee; }
+.update button:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .update button { animation: none; } }
 /* (On a wide page they stand on one row, above the card with the result. src/scenery.ts has the same width.) */
 @media (min-width: 1240px) and (min-height: 621px) { .scenery > div { grid-template-columns: repeat(8, calc(96 * var(--px))); } }
 @media (max-height: 620px) and (orientation: landscape) { .scenery > div { grid-template-columns: repeat(4, 82px); } .scenery img { width: 82px; height: 51px; } }
@@ -277,6 +283,7 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .dice-hide { top: auto; right: auto; bottom: calc(12px + var(--safe-bottom)); left: calc(12px + var(--safe-left)); }
   .help-open { top: auto; right: auto; bottom: calc(50px + var(--safe-bottom)); left: calc(12px + var(--safe-left)); }
   .help > div { top: calc(12px + var(--safe-top)); right: auto; left: calc(54px + var(--safe-left)); max-height: calc(100% - 24px - var(--safe-top) - var(--safe-bottom)); }
+  .update { top: auto; right: auto; bottom: calc(12px + var(--safe-bottom)); left: calc(56px + var(--safe-left)); }
 }
 
 /* Where there is room beside the dice, the card stands there, so the dice can come close in the middle. */
@@ -325,11 +332,11 @@ noscript { position: fixed; inset: 0; display: grid; place-items: center; }
   .dice-pick img { width: 34px; height: 34px; }
   /* Small buttons can also be hit a bit beside them, as far as nothing else is there. */
   .dice-less, .dice-extra button, .dice-which button, .dice-corner > div > button, .scenery-open { position: relative; }
-  .dice-less::after, .dice-extra button::after, .dice-which button::after, .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after { content: ""; position: absolute; }
+  .dice-less::after, .dice-extra button::after, .dice-which button::after, .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after, .update button::after { content: ""; position: absolute; }
   .dice-less::after { inset: -8px -2px -2px; }
   .dice-extra button::after { inset: -3px 0; }
   .dice-which button::after { inset: -2px; }
-  .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after { inset: -7px -3px; }
+  .dice-corner > div > button::after, .scenery-open::after, .help-open::after, .dice-hide::after, .update button::after { inset: -7px -3px; }
   /* (Where letters are wide, this one nearly touches "Saved rolls".) */
   .scenery-open::after { left: 0; }
   .dice-past > div button, .dice-saved form button, .dice-saved .dice-saved-undo { min-width: 44px; min-height: 44px; }
